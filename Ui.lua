@@ -38,7 +38,7 @@ local THEMES = {
 local STYLES = {
 	default = {window=0, sidebar=0, card=0, stroke=0.3, blur=0},
 	transparent = {window=0.45, sidebar=0.30, card=0.16, stroke=0.45, blur=0},
-	liquidglass = {window=0.55, sidebar=0.35, card=0.18, stroke=0.22, blur=0},
+	liquidglass = {window=0.55, sidebar=0.35, card=0.18, stroke=0.18, blur=0, sheen=true},
 }
 
 local function copy(value)
@@ -327,6 +327,28 @@ function M.new(config)
 		end
 	end
 	updateBlur()
+
+	local function updateSheen()
+		if self.sheen then self.sheen:Destroy(); self.sheen = nil end
+		if self.style.sheen then
+			local s = make("Frame", {
+				Name = "__UILibrarySheen", Size = UDim2.fromScale(1, 1),
+				BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0,
+				BorderSizePixel = 0, ZIndex = 50,
+			}, self.win)
+			corner(s, theme.radius)
+			make("UIGradient", {
+				Rotation = 45,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.86),
+					NumberSequenceKeypoint.new(0.5, 0.95),
+					NumberSequenceKeypoint.new(1, 0.86),
+				}),
+			}, s)
+			self.sheen = s
+		end
+	end
+	updateSheen()
 
 	function self:tab(name)
 		assert(type(name) == "string" and name ~= "", "Tab name must be a non-empty string")
@@ -742,6 +764,7 @@ function M.new(config)
 		end
 		if self.selected then self:select(self.selected) end
 		updateBlur()
+		updateSheen()
 	end
 
 	function self:registerTheme(name, def)
