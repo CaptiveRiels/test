@@ -82,7 +82,7 @@ local function absTransparency(gui)
 end
 
 local function render(gui)
-	if not gui:IsDescendantOf(Players.LocalPlayer) then return end
+	if not gui or not gui.Parent then return end
 	local name = "LiquidGlass_" .. HttpService:GenerateGUID(false)
 	local container = Instance.new("Model")
 	container.Name = name
