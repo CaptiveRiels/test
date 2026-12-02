@@ -3,6 +3,8 @@
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
+local Tween = game:GetService("TweenService")
+local HS = game:GetService("HttpService")
 
 local M = {version = "0.6.1-layout", name = "UILibrary"}
 
@@ -100,12 +102,36 @@ function M.new(config)
 		tabs = {}, tabMap = {}, connections = {}, labels = {}, tints = {},
 		handles = {}, flags = {}, alive = true,
 		blurEnabled = config.blur ~= false,
+		motion = config.motion ~= false,
+		save = config.save == true,
+		file = config.file or "cubs-state.json",
 	}
 	local theme, style = self.theme, self.style
 
 	local function connect(signal, fn)
 		self.connections[#self.connections + 1] = signal:Connect(fn)
 	end
+	local activeDrags = {}
+	local function drag(input, move, finish)
+		activeDrags[#activeDrags + 1] = {input = input, move = move, finish = finish}
+	end
+	connect(UIS.InputChanged, function(input)
+		for i = #activeDrags, 1, -1 do
+			local d = activeDrags[i]
+			if d.input == input or input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				d.move(input)
+			end
+		end
+	end)
+	connect(UIS.InputEnded, function(input)
+		for i = #activeDrags, 1, -1 do
+			local d = activeDrags[i]
+			if d.input == input or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				if d.finish then d.finish(input) end
+				table.remove(activeDrags, i)
+			end
+		end
+	end)
 	local function make(class, props, parent)
 		local item = Instance.new(class)
 		for key, value in pairs(props or {}) do item[key] = value end
@@ -141,6 +167,16 @@ function M.new(config)
 		local ok, err = pcall(fn, ...)
 		if not ok then warn("[UILibrary] " .. tostring(err)) end
 	end
+	local function save()
+		if not self.save or self.saving then return end
+		self.saving = true
+		task.delay(0.2, function()
+			if self.alive and self.save then
+				pcall(function() writefile(self.file, HS:JSONEncode(self.flags)) end)
+			end
+			self.saving = false
+		end)
+	end
 	local function register(handle)
 		handle.flag = handle.flag or handle.label
 		handle.set = function(value, quiet)
@@ -154,7 +190,7 @@ function M.new(config)
 			handle.value = value
 			if handle.apply then handle.apply(value) end
 			self.flags[handle.flag] = value
-			if not quiet then run(handle.callback, value) end
+			if not quiet then run(handle.callback, value); save() end
 			return true
 		end
 		self.handles[handle.label] = handle
@@ -165,6 +201,23 @@ function M.new(config)
 	function self:set(flag, value)
 		local handle = self.handles[flag]
 		return handle ~= nil and handle.set(value) or false
+	end
+	function self:toast(title, message)
+		local camera = workspace.CurrentCamera
+		local w = math.min(280, (camera and camera.ViewportSize.X or 600) - 24)
+		local box = make("Frame", {
+			Position = UDim2.new(1, -w - 12, 1, -100), Size = UDim2.fromOffset(w, 74),
+			BackgroundColor3 = theme.color3.card, BorderSizePixel = 0, ZIndex = 30,
+		}, self.gui)
+		corner(box, 8)
+		tint(box, "BackgroundColor3", "card", "card")
+		label(box, tostring(title), UDim2.new(1, -24, 0, 16), UDim2.fromOffset(12, 9), 12, "text", true)
+		label(box, tostring(message or ""), UDim2.new(1, -24, 0, 14), UDim2.fromOffset(12, 32), 10, "muted")
+		if self.motion then
+			Tween:Create(box, TweenInfo.new(0.16), {Position = UDim2.new(1, -w - 12, 1, -88)}):Play()
+		end
+		task.delay(3.5, function() if box.Parent then box:Destroy() end end)
+		return box
 	end
 
 	local parent = config.parent or defaultParent()
@@ -344,25 +397,14 @@ function M.new(config)
 				fill.Size = UDim2.fromScale((v - min) / (max - min), 1)
 			end
 			register(handle)
-			local dragging = false
 			local function update(x)
 				local p = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
 				handle.set(min + (max - min) * p)
 			end
 			connect(track.InputBegan, function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-					dragging = true
 					update(input.Position.X)
-				end
-			end)
-			connect(UIS.InputChanged, function(input)
-				if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-					update(input.Position.X)
-				end
-			end)
-			connect(UIS.InputEnded, function(input)
-				if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
-					dragging = false
+					drag(input, function(i) update(i.Position.X) end)
 				end
 			end)
 			return handle
@@ -377,6 +419,239 @@ function M.new(config)
 			self.labels[#self.labels + 1] = {item = button, color = "text", bold = false}
 			connect(button.Activated, function() run(callback) end)
 			return button
+		end
+		tab.dropdown = function(_, text, choices, value, callback)
+			if type(choices) ~= "table" or #choices == 0 then error("Dropdown needs a non-empty array", 2) end
+			local card = row(50)
+			label(card, text, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(12, 6), theme.typography.body, "text")
+			local handle = {label = text, kind = "dropdown", choices = choices, value = value or choices[1], callback = callback}
+			if not table.find(choices, handle.value) then handle.value = choices[1] end
+			local pick = make("TextButton", {
+				Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 24),
+				BorderSizePixel = 0, Text = tostring(handle.value), TextSize = theme.typography.body,
+				Font = theme.font, TextColor3 = theme.color3.text, TextXAlignment = Enum.TextXAlignment.Left,
+				TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = true,
+			}, card)
+			corner(pick, theme.buttonRadius)
+			tint(pick, "BackgroundColor3", "side", "sidebar")
+			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, pick)
+			local function closePopup()
+				if self.popup then self.popup:Destroy(); self.popup = nil end
+			end
+			local function openPopup()
+				closePopup()
+				local s = self.scale.Scale
+				local px = (pick.AbsolutePosition.X - self.win.AbsolutePosition.X) / s
+				local py = (pick.AbsolutePosition.Y - self.win.AbsolutePosition.Y + pick.AbsoluteSize.Y) / s + 4
+				local popup = make("ScrollingFrame", {
+					Position = UDim2.fromOffset(px, py),
+					Size = UDim2.fromOffset(pick.AbsoluteSize.X / s, math.min(26 * #choices + 6, 168)),
+					BackgroundColor3 = theme.color3.card, BackgroundTransparency = style.card,
+					BorderSizePixel = 0, ScrollBarThickness = 2, ZIndex = 20,
+					AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+				}, self.win)
+				corner(popup, theme.buttonRadius)
+				tint(popup, "BackgroundColor3", "card", "card")
+				make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, popup)
+				for index, choice in ipairs(choices) do
+					local option = make("TextButton", {
+						Size = UDim2.new(1, -4, 0, 24), LayoutOrder = index, ZIndex = 21,
+						Text = tostring(choice), TextSize = theme.typography.body, Font = theme.font,
+						TextColor3 = choice == handle.value and theme.color3.accent or theme.color3.muted,
+						BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = true,
+						TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
+					}, popup)
+					make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, option)
+					corner(option, theme.buttonRadius - 2)
+					connect(option.Activated, function() handle.set(choice); closePopup() end)
+				end
+				self.popup = popup
+			end
+			handle.apply = function(v) pick.Text = tostring(v) end
+			register(handle)
+			connect(pick.Activated, openPopup)
+			return handle
+		end
+		tab.input = function(_, text, placeholder, callback)
+			local card = row(48)
+			label(card, text, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(12, 6), theme.typography.body, "text")
+			local field = make("TextBox", {
+				Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 24),
+				PlaceholderText = placeholder or "", Text = "", TextSize = theme.typography.body,
+				Font = theme.font, TextColor3 = theme.color3.text, PlaceholderColor3 = theme.color3.faint,
+				ClearTextOnFocus = false, BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left,
+			}, card)
+			corner(field, theme.buttonRadius)
+			tint(field, "BackgroundColor3", "side", "sidebar")
+			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, field)
+			local handle = {label = text, kind = "input", value = "", callback = callback}
+			handle.apply = function(v) field.Text = tostring(v) end
+			register(handle)
+			connect(field.FocusLost, function() handle.set(field.Text) end)
+			return handle
+		end
+		tab.keybind = function(_, text, value, callback)
+			local card = row(40)
+			label(card, text, UDim2.new(1, -92, 0, 16), UDim2.fromOffset(12, 12), theme.typography.body, "text")
+			local capture = false
+			local box = make("TextButton", {
+				Size = UDim2.fromOffset(86, 22), Position = UDim2.new(1, -98, 0, 9),
+				BorderSizePixel = 0, Text = "...", TextSize = 9, Font = theme.font,
+				TextColor3 = theme.color3.muted, AutoButtonColor = true,
+			}, card)
+			corner(box, theme.buttonRadius)
+			tint(box, "BackgroundColor3", "side", "sidebar")
+			local handle = {label = text, kind = "keybind", value = type(value) == "string" and value or "None", callback = callback}
+			handle.apply = function(v) if not capture then box.Text = tostring(v) end end
+			register(handle)
+			connect(box.Activated, function() capture = true; box.Text = "..." end)
+			connect(UIS.InputBegan, function(input)
+				if not capture then return end
+				if input.UserInputType == Enum.UserInputType.Keyboard then
+					local name = input.KeyCode.Name
+					if name ~= "Unknown" then capture = false; handle.set(name) end
+				elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+					capture = false; handle.set("MouseButton1")
+				end
+			end)
+			return handle
+		end
+		tab.divider = function(_)
+			local line = make("Frame", {
+				Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0,
+			}, page)
+			tint(line, "BackgroundColor3", "line")
+			return line
+		end
+		tab.progress = function(_, text, value)
+			local card = row(40)
+			label(card, text, UDim2.new(1, -52, 0, 16), UDim2.fromOffset(12, 4), theme.typography.body, "text")
+			local pct = label(card, "0%", UDim2.fromOffset(40, 16), UDim2.new(1, -52, 0, 4), theme.typography.body, "accent", true)
+			pct.TextXAlignment = Enum.TextXAlignment.Right
+			local track = make("Frame", {
+				Size = UDim2.new(1, -24, 0, 6), Position = UDim2.fromOffset(12, 26), BorderSizePixel = 0,
+			}, card)
+			corner(track, 3)
+			tint(track, "BackgroundColor3", "line")
+			local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BorderSizePixel = 0}, track)
+			corner(fill, 3)
+			tint(fill, "BackgroundColor3", "accent")
+			local handle = {label = text, kind = "progress", value = math.clamp(tonumber(value) or 0, 0, 1)}
+			handle.apply = function(v)
+				fill.Size = UDim2.fromScale(v, 1)
+				pct.Text = tostring(math.floor(v * 100 + 0.5)) .. "%"
+			end
+			register(handle)
+			return handle
+		end
+		tab.stat = function(_, text, value)
+			local card = row(34)
+			label(card, text, UDim2.new(1, -90, 0, 16), UDim2.fromOffset(12, 9), theme.typography.body, "muted")
+			local val = label(card, "", UDim2.fromOffset(84, 18), UDim2.new(1, -96, 0, 8), theme.typography.body, "accent", true)
+			val.TextXAlignment = Enum.TextXAlignment.Right
+			val.TextSize = 15
+			local handle = {label = text, kind = "stat", value = tonumber(value) or 0}
+			local function roll(from, to, t0)
+				local a = math.clamp((os.clock() - t0) / 0.25, 0, 1)
+				val.Text = tostring(math.floor((from + (to - from) * a) * 100 + 0.5) / 100)
+				if a < 1 and val.Parent then task.defer(roll, from, to, t0) end
+			end
+			handle.apply = function(v)
+				local shown = tonumber(val.Text) or v
+				roll(shown, v, os.clock())
+			end
+			register(handle)
+			return handle
+		end
+		tab.colorpicker = function(_, text, value, callback)
+			local def = type(value) == "table" and value or {r = 255, g = 122, b = 26, a = 1}
+			local card = row(40)
+			label(card, text, UDim2.new(1, -56, 0, 16), UDim2.fromOffset(12, 12), theme.typography.body, "text")
+			local sw = make("TextButton", {
+				Size = UDim2.fromOffset(34, 22), Position = UDim2.new(1, -46, 0, 9),
+				BorderSizePixel = 0, Text = "", AutoButtonColor = true,
+			}, card)
+			corner(sw, theme.buttonRadius)
+			local handle = {label = text, kind = "colorpicker", value = def, callback = callback}
+			local function paint(v)
+				sw.BackgroundColor3 = Color3.fromRGB(v.r, v.g, v.b)
+				sw.BackgroundTransparency = 1 - (v.a or 1)
+			end
+			handle.apply = paint
+			register(handle)
+			local function closePopup()
+				if self.popup then self.popup:Destroy(); self.popup = nil end
+			end
+			local function open()
+				closePopup()
+				local s = self.scale.Scale
+				local px = (sw.AbsolutePosition.X - self.win.AbsolutePosition.X) / s
+				local py = (sw.AbsolutePosition.Y - self.win.AbsolutePosition.Y + sw.AbsoluteSize.Y) / s + 4
+				local popup = make("Frame", {
+					Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(200, 150),
+					BackgroundColor3 = theme.color3.card, BackgroundTransparency = style.card,
+					BorderSizePixel = 0, ZIndex = 20,
+				}, self.win)
+				corner(popup, theme.buttonRadius)
+				tint(popup, "BackgroundColor3", "card", "card")
+				make("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}, popup)
+				make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, popup)
+				local function chan(key, maxv)
+					local r = make("Frame", {Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1}, popup)
+					label(r, key, UDim2.fromOffset(14, 16), UDim2.fromOffset(0, 4), 9, "muted")
+					local tr = make("Frame", {
+						Position = UDim2.fromOffset(20, 9), Size = UDim2.new(1, -20, 0, 6), BorderSizePixel = 0,
+					}, r)
+					corner(tr, 3)
+					tint(tr, "BackgroundColor3", "line")
+					local fl = make("Frame", {Size = UDim2.fromScale(handle.value[key] / maxv, 1), BorderSizePixel = 0}, tr)
+					corner(fl, 3)
+					tint(fl, "BackgroundColor3", "accent")
+					local function upd(x)
+						local q = math.clamp((x - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1)
+						handle.value[key] = math.floor(q * maxv + 0.5)
+						fl.Size = UDim2.fromScale(q, 1)
+						paint(handle.value)
+					end
+					connect(tr.InputBegan, function(i)
+						if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+							upd(i.Position.X)
+							drag(i, function(m) upd(m.Position.X) end, function() run(callback, handle.value) end)
+						end
+					end)
+				end
+				chan("r", 255); chan("g", 255); chan("b", 255)
+				self.popup = popup
+			end
+			connect(sw.Activated, open)
+			return handle
+		end
+		tab.console = function(_, title)
+			local box = make("Frame", {
+				Size = UDim2.new(1, 0, 0, 150), BorderSizePixel = 0,
+			}, page)
+			corner(box, theme.buttonRadius + 2)
+			tint(box, "BackgroundColor3", "bg")
+			if title then label(box, title, UDim2.new(1, -20, 0, 14), UDim2.fromOffset(10, 6), 10, "muted") end
+			local out = make("ScrollingFrame", {
+				Position = UDim2.fromOffset(0, title and 24 or 8),
+				Size = UDim2.new(1, -16, 1, title and -32 or -16),
+				BackgroundTransparency = 1, BorderSizePixel = 0,
+				ScrollBarThickness = 3, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+			}, box)
+			make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, out)
+			local api = {box = box}
+			function api:log(msg)
+				if not out.Parent then return end
+				label(out, tostring(msg), UDim2.new(1, 0, 0, 14), UDim2.new(), 10, "muted")
+				out.CanvasPosition = Vector2.new(0, out.AbsoluteCanvasSize.Y)
+			end
+			function api:clear()
+				for _, c in ipairs(out:GetChildren()) do
+					if c:IsA("TextLabel") then c:Destroy() end
+				end
+			end
+			return api
 		end
 		connect(button.Activated, function() self:select(tab) end)
 		self.tabs[#self.tabs + 1] = tab
@@ -485,7 +760,8 @@ function M.new(config)
 		minimized = not minimized
 		if minimized then normalSize = self.win.Size end
 		self.body.Visible = not minimized
-		self.win.Size = minimized and UDim2.new(1, 0, 0, self.theme.titleHeight) or normalSize
+		self.barMask.Visible = not minimized
+		self.win.Size = minimized and UDim2.fromOffset(self.theme.windowSize[1], self.theme.titleHeight) or normalSize
 	end)
 	connect(self.closeButton.Activated, function() self:destroy() end)
 	connect(UIS.InputBegan, function(input, processed)
@@ -494,6 +770,19 @@ function M.new(config)
 		end
 	end)
 
+	local function keepInside()
+		local camera = workspace.CurrentCamera
+		if not camera then return end
+		local viewport = camera.ViewportSize
+		if viewport.X <= 0 or viewport.Y <= 0 then return end
+		local half = self.win.AbsoluteSize / 2
+		local center = self.win.Position
+		local cx = center.X.Scale * viewport.X + center.X.Offset
+		local cy = center.Y.Scale * viewport.Y + center.Y.Offset
+		cx = math.clamp(cx, half.X + 4, math.max(half.X + 4, viewport.X - half.X - 4))
+		cy = math.clamp(cy, half.Y + 4, math.max(half.Y + 4, viewport.Y - half.Y - 4))
+		self.win.Position = UDim2.fromOffset(cx, cy)
+	end
 	local dragInput, dragStart, startPosition
 	connect(self.bar.InputBegan, function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -505,6 +794,7 @@ function M.new(config)
 			local delta = input.Position - dragStart
 			self.win.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X,
 				startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+			keepInside()
 		end
 	end)
 	connect(UIS.InputEnded, function(input)
@@ -519,6 +809,7 @@ function M.new(config)
 		local viewport = camera.ViewportSize
 		local width, height = self.theme.windowSize[1], self.theme.windowSize[2]
 		self.scale.Scale = math.max(0.5, math.min(1, (viewport.X - 24) / width, (viewport.Y - 36) / height))
+		keepInside()
 	end
 	layout()
 	local camera = workspace.CurrentCamera
@@ -528,6 +819,15 @@ function M.new(config)
 		camera = workspace.CurrentCamera
 		if camera then connect(camera:GetPropertyChangedSignal("ViewportSize"), layout) end
 	end)
+	if self.save then task.spawn(function()
+		local ok, data = pcall(function() return HS:JSONDecode(readfile(self.file)) end)
+		if ok and type(data) == "table" then
+			for flag, value in pairs(data) do
+				local h = self.handles[flag]
+				if h then h.set(value, true) end
+			end
+		end
+	end) end
 	return self
 end
 
