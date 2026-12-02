@@ -313,13 +313,8 @@ function M.new(config)
 		if self.blur then self.blur:Destroy(); self.blur = nil end
 		local tag = self.style.glassTag
 		if tag then
-			local handler = workspace:FindFirstChild("LiquidGlassHandler") or game:GetService("ReplicatedStorage"):FindFirstChild("LiquidGlassHandler")
-			if handler then
-				CollectionService:AddTag(self.win, tag)
-				return
-			else
-				CollectionService:RemoveTag(self.win, tag)
-			end
+			CollectionService:AddTag(self.win, tag)
+			return
 		end
 		if self.blurEnabled and self.style.blur > 0 then
 			self.blur = make("BlurEffect", {
