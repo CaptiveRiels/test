@@ -5,6 +5,7 @@ local UIS = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local Tween = game:GetService("TweenService")
 local HS = game:GetService("HttpService")
+local CollectionService = game:GetService("CollectionService")
 
 local M = {version = "0.6.1-layout", name = "UILibrary"}
 
@@ -36,8 +37,8 @@ local THEMES = {
 
 local STYLES = {
 	default = {window=0, sidebar=0, card=0, stroke=0.3, blur=0},
-	transparent = {window=0.16, sidebar=0.24, card=0.20, stroke=0.45, blur=0},
-	liquidglass = {window=0.24, sidebar=0.34, card=0.28, stroke=0.52, blur=14},
+	transparent = {window=0.45, sidebar=0.30, card=0.16, stroke=0.45, blur=0},
+	liquidglass = {window=0.85, sidebar=0.55, card=0.30, stroke=0.52, blur=14, glassTag="LiquidGlass"},
 }
 
 local function copy(value)
@@ -59,13 +60,14 @@ local function merge(target, source)
 	return target
 end
 
-local function resolveTheme(value)
+local function resolveTheme(value, themes)
+	themes = themes or THEMES
 	local name = type(value) == "string" and value or "mint"
-	if not THEMES[name] then name = "mint" end
-	local theme = merge(copy(BASE), THEMES[name])
+	if not themes[name] then name = "mint" end
+	local theme = merge(copy(BASE), themes[name])
 	if type(value) == "table" then
-		local base = type(value.base) == "string" and THEMES[value.base] and value.base or name
-		theme = merge(copy(BASE), THEMES[base])
+		local base = type(value.base) == "string" and themes[value.base] and value.base or name
+		theme = merge(copy(BASE), themes[base])
 		merge(theme, value)
 		theme.base = nil
 		if value.font and not value.boldFont then theme.boldFont = value.font end
@@ -97,7 +99,6 @@ end
 function M.new(config)
 	config = config or {}
 	local self = {
-		theme = resolveTheme(config.theme),
 		style = resolveStyle(config.style),
 		tabs = {}, tabMap = {}, connections = {}, labels = {}, tints = {},
 		handles = {}, flags = {}, alive = true,
@@ -105,7 +106,13 @@ function M.new(config)
 		motion = config.motion ~= false,
 		save = config.save == true,
 		file = config.file or "cubs-state.json",
+		themes = {},
 	}
+	for name, def in pairs(THEMES) do self.themes[name] = def end
+	if type(config.themes) == "table" then
+		for name, def in pairs(config.themes) do self.themes[name] = def end
+	end
+	self.theme = resolveTheme(config.theme, self.themes)
 	local theme, style = self.theme, self.style
 
 	local function connect(signal, fn)
@@ -304,6 +311,15 @@ function M.new(config)
 
 	local function updateBlur()
 		if self.blur then self.blur:Destroy(); self.blur = nil end
+		local tag = self.style.glassTag
+		if tag then
+			if workspace:FindFirstChild("LiquidGlassHandler") then
+				CollectionService:AddTag(self.win, tag)
+				return
+			else
+				CollectionService:RemoveTag(self.win, tag)
+			end
+		end
 		if self.blurEnabled and self.style.blur > 0 then
 			self.blur = make("BlurEffect", {
 				Name = "__UILibraryBlur", Size = self.style.blur, Enabled = self.win.Visible,
@@ -728,8 +744,20 @@ function M.new(config)
 		updateBlur()
 	end
 
+	function self:registerTheme(name, def)
+		assert(type(name) == "string" and name ~= "", "Theme name must be a non-empty string")
+		assert(type(def) == "table", "Theme definition must be a table")
+		self.themes[name] = def
+		return self.themes
+	end
+	function self:themeList()
+		local list = {}
+		for name in pairs(self.themes) do list[#list + 1] = name end
+		table.sort(list)
+		return list
+	end
 	function self:setTheme(value)
-		self.theme = resolveTheme(value)
+		self.theme = resolveTheme(value, self.themes)
 		applyVisuals()
 		return self.theme
 	end
