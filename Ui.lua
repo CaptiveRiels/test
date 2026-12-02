@@ -38,7 +38,7 @@ local THEMES = {
 local STYLES = {
 	default = {window=0, sidebar=0, card=0, stroke=0.3, blur=0},
 	transparent = {window=0.45, sidebar=0.30, card=0.16, stroke=0.45, blur=0},
-	liquidglass = {window=0.85, sidebar=0.55, card=0.30, stroke=0.52, blur=14, glassTag="LiquidGlass"},
+	liquidglass = {window=0.55, sidebar=0.35, card=0.18, stroke=0.22, blur=0},
 }
 
 local function copy(value)
