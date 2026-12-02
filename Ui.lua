@@ -146,7 +146,7 @@ end
 local function attachGlass(gui)
 	if gui:GetAttribute("__glass") then return end
 	gui:SetAttribute("__glass", true)
-	local name = "Glass_" .. HttpService:GenerateGUID(false)
+	local name = "Glass_" .. HS:GenerateGUID(false)
 	local container = Instance.new("Model")
 	container.Name = name
 	container.Parent = glassFolder
