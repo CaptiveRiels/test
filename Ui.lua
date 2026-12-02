@@ -6,6 +6,7 @@ local Lighting = game:GetService("Lighting")
 local Tween = game:GetService("TweenService")
 local HS = game:GetService("HttpService")
 local CollectionService = game:GetService("CollectionService")
+local GuiService = game:GetService("GuiService")
 
 local M = {version = "0.6.1-layout", name = "UILibrary"}
 
@@ -94,6 +95,154 @@ local function defaultParent()
 		if ok and result then return result end
 	end
 	return Players.LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local RunService = game:GetService("RunService")
+local glassFolder = Instance.new("Folder")
+glassFolder.Name = "LiquidGlassObjects"
+glassFolder.Parent = workspace
+local glassRotation = CFrame.Angles(0, math.rad(-90), 0)
+
+local function glassCorner(gui)
+	local size = gui.AbsoluteSize
+	local c = gui:FindFirstChildWhichIsA("UICorner")
+	local r = c and (c.CornerRadius.Offset + c.CornerRadius.Scale * math.min(size.X, size.Y)) or 0
+	return math.clamp(r, 0, math.min(size.X, size.Y) / 2)
+end
+local function glassVisible(gui)
+	local cur = gui
+	while cur do
+		if cur:IsA("GuiObject") and not cur.Visible then return false end
+		if cur:IsA("ScreenGui") and not cur.Enabled then return false end
+		cur = cur.Parent
+	end
+	return true
+end
+local function glassBounds(gui)
+	local pos, size = gui.AbsolutePosition, gui.AbsoluteSize
+	local minX, minY, maxX, maxY = pos.X, pos.Y, pos.X + size.X, pos.Y + size.Y
+	if gui.AbsoluteRotation == 0 then
+		local cur = gui.Parent
+		while cur and cur:IsA("GuiObject") do
+			if cur.AbsoluteRotation ~= 0 then break end
+			if cur.ClipsDescendants then
+				local cp, cs = cur.AbsolutePosition, cur.AbsoluteSize
+				minX = math.max(minX, cp.X); minY = math.max(minY, cp.Y)
+				maxX = math.min(maxX, cp.X + cs.X); maxY = math.min(maxY, cp.Y + cs.Y)
+			end
+			cur = cur.Parent
+		end
+	end
+	return {Min = Vector2.new(minX, minY), Width = math.max(0, maxX - minX), Height = math.max(0, maxY - minY)}
+end
+local function glassAbsT(gui)
+	local cur, op = gui, 1
+	while cur do
+		if cur:IsA("CanvasGroup") then op = op * (1 - cur.GroupTransparency) end
+		cur = cur.Parent
+	end
+	return math.round((1 - op) * 1000) / 1000
+end
+local function attachGlass(gui)
+	if gui:GetAttribute("__glass") then return end
+	gui:SetAttribute("__glass", true)
+	local name = "Glass_" .. HttpService:GenerateGUID(false)
+	local container = Instance.new("Model")
+	container.Name = name
+	container.Parent = glassFolder
+	local hl = Instance.new("Highlight")
+	hl.FillColor, hl.OutlineTransparency, hl.FillTransparency = Color3.new(0, 0, 0), 1, 0.9
+	hl.Parent = container
+	local panes, lastSize, lastRadius, mode = {}, Vector2.zero, -1, "None"
+	local function pane()
+		local p = Instance.new("Part")
+		p.Size, p.Transparency, p.Material = Vector3.new(0.01, 1, 1), 2, Enum.Material.Glass
+		p.Color, p.Anchored, p.CanCollide = Color3.new(0, 0, 0), true, false
+		p.CanTouch, p.CanQuery, p.CastShadow = false, false, false
+		p.Parent = container
+		return p
+	end
+	local function rebuild()
+		local size = gui.AbsoluteSize
+		if size.X < 1 or size.Y < 1 then return end
+		local radius = glassCorner(gui)
+		if size == lastSize and radius == lastRadius then return end
+		lastSize, lastRadius = size, radius
+		local target = radius <= 0 and "Flat" or "Rounded"
+		local fresh = target ~= mode
+		if fresh then
+			for _, d in pairs(panes) do d.Part:Destroy() end
+			table.clear(panes); mode = target
+		end
+		local idx = 1
+		local function add(rx, ry, rw, rh, rot, swap)
+			if fresh then panes[idx] = {Part = pane()} end
+			local d = panes[idx]
+			d.RelX, d.RelY, d.RelW, d.RelH = rx, ry, rw, rh
+			d.Rot, d.Swap = rot or CFrame.new(), swap == true
+			idx = idx + 1
+		end
+		if radius <= 0 then
+			add(0, 0, 1, 1)
+		else
+			local rx, ry = radius / size.X, radius / size.Y
+			local iw, ih = (size.X - 2 * radius) / size.X, (size.Y - 2 * radius) / size.Y
+			add(0, 0, iw, ih)
+			add(0, -0.5 + ry / 2, iw, ry, CFrame.Angles(0, 0, 0))
+			add(0, 0.5 - ry / 2, iw, ry, CFrame.Angles(0, 0, math.rad(180)))
+			add(-0.5 + rx / 2, 0, rx, ih, CFrame.Angles(0, 0, math.rad(90)), true)
+			add(0.5 - rx / 2, 0, rx, ih, CFrame.Angles(0, 0, math.rad(-90)), true)
+			local hx, hy = rx / 2, ry / 2
+			add(-0.5 + hx, -0.5 + hy, rx, ry, CFrame.Angles(0, 0, math.rad(90)), true)
+			add(0.5 - hx, -0.5 + hy, rx, ry, CFrame.Angles(0, 0, 0))
+			add(-0.5 + hx, 0.5 - hy, rx, ry, CFrame.Angles(0, 0, math.rad(180)))
+			add(0.5 - hx, 0.5 - hy, rx, ry, CFrame.Angles(0, 0, math.rad(-90)), true)
+		end
+	end
+	rebuild()
+	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
+		local camera = workspace.CurrentCamera
+		if not camera then return end
+		if gui.AbsoluteSize ~= lastSize then rebuild() end
+		if not glassVisible(gui) then container.Parent = nil; return end
+		local rect = glassBounds(gui)
+		local vs = Vector2.new(rect.Width, rect.Height)
+		if vs.X <= 0 or vs.Y <= 0 then container.Parent = nil; return end
+		container.Parent = glassFolder
+		local inset = GuiService:GetGuiInset()
+		local csp = rect.Min + vs / 2 + inset
+		local function plane(px, py)
+			local ray = camera:ViewportPointToRay(px, py)
+			local dist = 2 / ray.Direction:Dot(camera:GetRenderCFrame().LookVector)
+			return ray.Origin + ray.Direction * dist
+		end
+		local cwp = plane(csp.X, csp.Y)
+		local rgt, lft = plane(csp.X + vs.X / 2, csp.Y), plane(csp.X - vs.X / 2, csp.Y)
+		local top, bot = plane(csp.X, csp.Y - vs.Y / 2), plane(csp.X, csp.Y + vs.Y / 2)
+		local ww, wh = (rgt - lft).Magnitude, (top - bot).Magnitude
+		local camCF = camera:GetRenderCFrame()
+		local guiRot = CFrame.Angles(0, 0, math.rad(-gui.AbsoluteRotation))
+		local at = glassAbsT(gui)
+		hl.FillTransparency = 0.9 + 0.1 * at
+		for _, d in ipairs(panes) do
+			local off = Vector3.new(d.RelX * ww, -d.RelY * wh, 0)
+			local ro = guiRot * off
+			local wo = (camCF.RightVector * ro.X) + (camCF.UpVector * ro.Y)
+			if d.Swap then
+				d.Part.Size = Vector3.new(0.01, d.RelW * ww + 0.001, d.RelH * wh + 0.001)
+			else
+				d.Part.Size = Vector3.new(0.01, d.RelH * wh + 0.001, d.RelW * ww + 0.001)
+			end
+			d.Part.Transparency = 2 - at
+			d.Part.CFrame = CFrame.new(cwp + wo) * camCF.Rotation * guiRot * d.Rot * glassRotation
+		end
+	end)
+	gui.AncestryChanged:Connect(function(_, n)
+		if not n then
+			container:Destroy()
+			RunService:UnbindFromRenderStep(name)
+		end
+	end)
 end
 
 function M.new(config)
@@ -313,7 +462,7 @@ function M.new(config)
 		if self.blur then self.blur:Destroy(); self.blur = nil end
 		local tag = self.style.glassTag
 		if tag then
-			CollectionService:AddTag(self.win, tag)
+			attachGlass(self.win)
 			return
 		end
 		if self.blurEnabled and self.style.blur > 0 then
