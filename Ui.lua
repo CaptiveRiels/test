@@ -338,12 +338,11 @@ function M.new(config)
 			}, self.win)
 			corner(s, theme.radius)
 			make("UIGradient", {
-				Rotation = 45,
+				Rotation = 90,
 				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.72),
-					NumberSequenceKeypoint.new(0.35, 0.55),
-					NumberSequenceKeypoint.new(0.6, 0.88),
-					NumberSequenceKeypoint.new(1, 0.72),
+					NumberSequenceKeypoint.new(0, 0.5),
+					NumberSequenceKeypoint.new(0.45, 0.82),
+					NumberSequenceKeypoint.new(1, 0.95),
 				}),
 			}, s)
 			self.sheen = s
