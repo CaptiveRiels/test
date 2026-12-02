@@ -38,7 +38,7 @@ local THEMES = {
 local STYLES = {
 	default = {window=0, sidebar=0, card=0, stroke=0.3, blur=0},
 	transparent = {window=0.45, sidebar=0.30, card=0.16, stroke=0.45, blur=0},
-	liquidglass = {window=0.7, sidebar=0.5, card=0.25, stroke=0.3, blur=0, glassTag="LiquidGlass"},
+	liquidglass = {window=0.7, sidebar=0.5, card=0.25, stroke=0.35, blur=0, frost=true},
 }
 
 local function copy(value)
@@ -326,21 +326,24 @@ function M.new(config)
 
 	local function updateSheen()
 		if self.sheen then self.sheen:Destroy(); self.sheen = nil end
-		if self.style.sheen then
+		if self.style.sheen or self.style.frost then
 			local s = make("Frame", {
 				Name = "__UILibrarySheen", Size = UDim2.fromScale(1, 1),
-				BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0,
+				BackgroundColor3 = self.style.frost and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
+				BackgroundTransparency = self.style.frost and 0.88 or 0,
 				BorderSizePixel = 0, ZIndex = 50,
 			}, self.win)
 			corner(s, theme.radius)
-			make("UIGradient", {
-				Rotation = 90,
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.5),
-					NumberSequenceKeypoint.new(0.45, 0.82),
-					NumberSequenceKeypoint.new(1, 0.95),
-				}),
-			}, s)
+			if not self.style.frost then
+				make("UIGradient", {
+					Rotation = 90,
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0.5),
+						NumberSequenceKeypoint.new(0.45, 0.82),
+						NumberSequenceKeypoint.new(1, 0.95),
+					}),
+				}, s)
+			end
 			self.sheen = s
 		end
 	end
