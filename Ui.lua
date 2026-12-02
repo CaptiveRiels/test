@@ -340,15 +340,17 @@ function M.new(config)
 			make("UIGradient", {
 				Rotation = 45,
 				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.86),
-					NumberSequenceKeypoint.new(0.5, 0.95),
-					NumberSequenceKeypoint.new(1, 0.86),
+					NumberSequenceKeypoint.new(0, 0.72),
+					NumberSequenceKeypoint.new(0.35, 0.55),
+					NumberSequenceKeypoint.new(0.6, 0.88),
+					NumberSequenceKeypoint.new(1, 0.72),
 				}),
 			}, s)
 			self.sheen = s
 		end
 	end
 	updateSheen()
+	if style.sheen then self.stroke.Color = Color3.new(1, 1, 1); self.stroke.Transparency = 0.35 end
 
 	function self:tab(name)
 		assert(type(name) == "string" and name ~= "", "Tab name must be a non-empty string")
@@ -717,8 +719,8 @@ function M.new(config)
 		self.win.BackgroundColor3 = theme.color3.bg
 		self.win.BackgroundTransparency = style.window
 		self.winCorner.CornerRadius = UDim.new(0, theme.radius)
-		self.stroke.Color = theme.color3.line
-		self.stroke.Transparency = style.stroke
+		self.stroke.Color = style.sheen and Color3.new(1, 1, 1) or theme.color3.line
+		self.stroke.Transparency = style.sheen and 0.35 or style.stroke
 		for _, item in ipairs({self.bar, self.barMask, self.side, self.sideMask}) do
 			item.BackgroundColor3 = theme.color3.side
 			item.BackgroundTransparency = style.sidebar
