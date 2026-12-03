@@ -1,8 +1,8 @@
--- RLibrary · settings/SettingsWindow.luau · v1.0.0
+-- RLibrary · settings/SettingsWindow.luau · v1.0.1
 -- GUI Settings 2 tab. Real-time via Settings.luau. Tanpa logic state sendiri.
--- Pakai: local SW = SettingsWindow.new{ library = UI, settings = S } ; mainWin.onSettings = SW.open
+-- Pakai: local SW = SettingsWindow.new{ library = UI, settings = S }
 
-local M = {version = "1.0.0", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.0.1", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
 	local ok, c = pcall(Color3.fromHex, tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", ""))
@@ -63,7 +63,7 @@ function M.new(config)
 	reg("theme", A:dropdown("Theme", S:themeList(), S.state.theme,
 		function(v) put("theme", v) end))
 
-	reg("accent", A:colorpicker("Warna Aksen", hexToRgb(S.resolved.accentHex),
+	reg("accent", A:colorpicker("Warna Aksen", hexToRgb(S.resolved and S.resolved.accentHex),
 		function(c) put("accent", rgbToHex(c)) end),
 		function(_, resolved) return hexToRgb(resolved.accentHex) end)
 
@@ -75,6 +75,12 @@ function M.new(config)
 	A:section("Gaya")
 	reg("style", A:dropdown("Style", S:styleList(), S.state.style,
 		function(v) put("style", v) end))
+
+	reg("glassLevel", A:slider("Transparansi Glass", 0, 10, S.state.glassLevel or 5,
+		function(v) put("glassLevel", v) end))
+	local glassNote = A:label("Glass hanya aktif saat Style = liquidglass.")
+	glassNote.Visible = false
+
 	reg("blur", A:toggle("Blur latar", S.state.blur, function(v) put("blur", v) end))
 	reg("motion", A:toggle("Animasi", S.state.motion, function(v) put("motion", v) end))
 	local perfNote = A:label("Mode performa aktif: blur & animasi mati, liquidglass → transparent.")
@@ -84,7 +90,8 @@ function M.new(config)
 	reg("radius", A:slider("Radius jendela", 0, 24, S.state.radius, function(v) put("radius", v) end))
 	reg("btnRadius", A:slider("Radius tombol", 0, 16, S.state.btnRadius, function(v) put("btnRadius", v) end))
 	reg("strokeW", A:slider("Tebal garis", 0, 3, S.state.strokeW, function(v) put("strokeW", v) end))
-	reg("strokeC", A:colorpicker("Warna garis", hexToRgb(S.state.strokeC or S.resolved.theme.colors.line),
+	reg("strokeC", A:colorpicker("Warna garis",
+		hexToRgb(S.state.strokeC or (S.resolved and S.resolved.theme.colors.line)),
 		function(c) put("strokeC", rgbToHex(c)) end),
 		function(state, resolved) return hexToRgb(state.strokeC or resolved.theme.colors.line) end)
 
@@ -120,7 +127,7 @@ function M.new(config)
 	B:section("Info")
 	local execName = "unknown"
 	pcall(function() execName = identifyexecutor() end)
-	B:label(("RLibrary %s · Settings %s"):format(tostring(UI.version or "?"), M.version))
+	B:label(("RLibrary %s · SettingsWindow %s"):format(tostring(UI.version or "?"), M.version))
 	B:label("Executor: " .. tostring(execName))
 	B:button("Salin diagnostics", function()
 		local payload = S:export()
@@ -138,23 +145,27 @@ function M.new(config)
 	local function sync(state, resolved, changedKey)
 		if not resolved then return end
 		syncing = true
-		for key, record in pairs(controls) do
+		for _, record in pairs(controls) do
 			local value
 			if record.decode then
 				value = record.decode(state, resolved)
 			else
-				value = state[key]
+				value = state[record.key]
 			end
 			if value ~= nil and record.handle and record.handle.set then
 				pcall(record.handle.set, value, true)
 			end
 		end
 		perfNote.Visible = state.perfMode == true
+		glassNote.Visible = (resolved.styleId ~= "liquidglass")
 		if changedKey == "theme" or changedKey == "scheme" or changedKey == "reset" then
 			if win.popup then win.popup:Destroy(); win.popup = nil end
 		end
 		syncing = false
 	end
+
+	-- simpan key di record supaya sync tidak butuh closure pairs key
+	for key, record in pairs(controls) do record.key = key end
 
 	local unsubscribe = S:subscribe(sync)
 	sync(S.state, S.resolved, "init")
@@ -162,6 +173,19 @@ function M.new(config)
 
 	-- ═══════════════ PUBLIC API ═══════════════
 	local api = {window = win, controls = controls}
+
+	function api.wireAll()
+		if type(UI.applyToAll) ~= "function" then return false end
+		UI.applyToAll(function(inst)
+			if inst == win then return end
+			if type(inst.setSettingsHandler) == "function" then
+				inst:setSettingsHandler(function() api.open() end)
+			else
+				inst.onSettings = function() api.open() end
+			end
+		end)
+		return true
+	end
 
 	function api.refresh()
 		local function choices(key, list)
@@ -177,7 +201,8 @@ function M.new(config)
 	end
 
 	function api.open()
-		api.refresh()
+		local ok, err = pcall(api.refresh)
+		if not ok then warn("[RLibrary.SettingsWindow] refresh: " .. tostring(err)) end
 		win:show()
 	end
 
@@ -191,6 +216,8 @@ function M.new(config)
 		if unsubscribe then unsubscribe() end
 		win:destroy()
 	end
+
+	if config.autoWire ~= false then api.wireAll() end
 
 	return api
 end
