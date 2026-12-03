@@ -1,8 +1,7 @@
--- RLibrary · settings/SettingsWindow.luau · v1.0.1
--- GUI Settings 2 tab. Real-time via Settings.luau. Tanpa logic state sendiri.
--- Pakai: local SW = SettingsWindow.new{ library = UI, settings = S }
+-- RLibrary · settings/SettingsWindow.luau · v1.0.2
+-- GUI Settings 2 tab. Real-time via Settings.luau.
 
-local M = {version = "1.0.1", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.0.2", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
 	local ok, c = pcall(Color3.fromHex, tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", ""))
@@ -49,7 +48,7 @@ function M.new(config)
 	end
 
 	local function reg(key, handle, decode)
-		controls[key] = {handle = handle, decode = decode}
+		controls[key] = {key = key, handle = handle, decode = decode}
 		return handle
 	end
 
@@ -76,8 +75,9 @@ function M.new(config)
 	reg("style", A:dropdown("Style", S:styleList(), S.state.style,
 		function(v) put("style", v) end))
 
-	reg("glassLevel", A:slider("Transparansi Glass", 0, 10, S.state.glassLevel or 5,
+	reg("glassLevel", A:slider("Transparansi Glass", 0, 10, S.state.glassLevel or 2,
 		function(v) put("glassLevel", v) end))
+	local glassHint = A:label("Property 0–10 · di 2 gelombang refraksi terlihat.")
 	local glassNote = A:label("Glass hanya aktif saat Style = liquidglass.")
 	glassNote.Visible = false
 
@@ -141,7 +141,7 @@ function M.new(config)
 	end)
 	B:button("Tutup Settings", function() win:hide() end)
 
-	-- ═══════════════ SYNC BALIK (quiet, anti-loop) ═══════════════
+	-- ═══════════════ SYNC BALIK ═══════════════
 	local function sync(state, resolved, changedKey)
 		if not resolved then return end
 		syncing = true
@@ -157,15 +157,14 @@ function M.new(config)
 			end
 		end
 		perfNote.Visible = state.perfMode == true
-		glassNote.Visible = (resolved.styleId ~= "liquidglass")
+		local glassOn = (resolved.styleId == "liquidglass")
+		glassNote.Visible = not glassOn
+		glassHint.Visible = glassOn
 		if changedKey == "theme" or changedKey == "scheme" or changedKey == "reset" then
 			if win.popup then win.popup:Destroy(); win.popup = nil end
 		end
 		syncing = false
 	end
-
-	-- simpan key di record supaya sync tidak butuh closure pairs key
-	for key, record in pairs(controls) do record.key = key end
 
 	local unsubscribe = S:subscribe(sync)
 	sync(S.state, S.resolved, "init")
