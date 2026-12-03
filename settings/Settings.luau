@@ -1,14 +1,10 @@
--- RLibrary · settings/Settings.luau · v1.0.1
+-- RLibrary · settings/Settings.luau · v1.0.2
 -- State + precedence resolver + persist + apply-to-all. Tanpa UI.
--- Pakai: local Settings = loadstring(src)() ; local S = Settings.new{ library = UI, themes = registry, styles = styleRegistry }
 
 local HS = game:GetService("HttpService")
 
-local M = {version = "1.0.1", name = "RLibrary.Settings"}
+local M = {version = "1.0.2", name = "RLibrary.Settings"}
 
--- ═══════════════════════════════════════════
--- DEFAULTS & SPEC
--- ═══════════════════════════════════════════
 local DEFAULTS = {
 	scheme = "dark",
 	theme = "mint",
@@ -16,7 +12,7 @@ local DEFAULTS = {
 	font = "Gotham",
 	motion = true,
 	blur = true,
-	glassLevel = 5,
+	glassLevel = 2,
 	radius = 12,
 	btnRadius = 6,
 	strokeW = 1,
@@ -24,7 +20,6 @@ local DEFAULTS = {
 	toggleKey = "RightShift",
 	persist = true,
 	perfMode = false,
-	-- accent = nil, strokeC = nil  (override opsional)
 }
 
 local SPEC = {
@@ -51,7 +46,6 @@ local FALLBACK_COLORS = {
 	text = "E9F0F4", muted = "8B9AA8", faint = "5F6E7C", accent = "45D6A6",
 }
 
--- target lightness + faktor saturasi untuk auto-derive skema light
 local LIGHT_MAP = {
 	bg = {v = 0.97, sf = 0.35},
 	side = {v = 0.93, sf = 0.40},
@@ -73,9 +67,6 @@ local FONT_DEFS = {
 	{name = "Code", regular = "Code", bold = "Code"},
 }
 
--- ═══════════════════════════════════════════
--- HELPERS
--- ═══════════════════════════════════════════
 local function copy(value)
 	if type(value) ~= "table" then return value end
 	local out = {}
@@ -188,9 +179,6 @@ end
 
 M.DEFAULTS = DEFAULTS
 
--- ═══════════════════════════════════════════
--- CONSTRUCTOR
--- ═══════════════════════════════════════════
 function M.new(config)
 	config = config or {}
 
@@ -207,7 +195,6 @@ function M.new(config)
 		_destroyed = false,
 	}
 
-	-- registry tema
 	local themeSource = config.themes
 	if type(themeSource) ~= "table" then
 		themeSource = (self.library and self.library.THEMES) or {mint = {colors = copy(FALLBACK_COLORS)}}
@@ -218,7 +205,6 @@ function M.new(config)
 	end
 	if not next(self.themes) then self.themes.mint = {colors = copy(FALLBACK_COLORS)} end
 
-	-- registry style
 	local styleSource = config.styles
 	if type(styleSource) ~= "table" then
 		styleSource = (self.library and self.library.STYLES)
@@ -231,7 +217,6 @@ function M.new(config)
 		self.styles.default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0}
 	end
 
-	-- font tersedia
 	for _, def in ipairs(FONT_DEFS) do
 		local regular = enumFont(def.regular)
 		if regular then
@@ -244,7 +229,6 @@ function M.new(config)
 		self.defaults.font = self.fonts.Gotham and "Gotham" or self.fontNames[1]
 	end
 
-	-- state awal: defaults ← file ← config.state
 	self.state = copy(self.defaults)
 	if self.persistEnabled then
 		local saved = readState(self.file)
@@ -262,7 +246,6 @@ function M.new(config)
 
 	self.baseColors = copy((self.library and self.library.BASE and self.library.BASE.colors) or FALLBACK_COLORS)
 
-	-- ═══════════════ VALIDASI ═══════════════
 	local function normalize(key, value)
 		local spec = SPEC[key]
 		if not spec then return false, "unknown_key" end
@@ -311,7 +294,6 @@ function M.new(config)
 		return false, "unhandled"
 	end
 
-	-- sanitasi state hasil load (file bisa rusak / versi lama)
 	for key in pairs(SPEC) do
 		local ok, norm = normalize(key, self.state[key])
 		if ok then
@@ -326,17 +308,13 @@ function M.new(config)
 	if not self.styles[self.state.style] then self.state.style = sortedKeys(self.styles)[1] end
 	if not self.fonts[self.state.font] then self.state.font = self.defaults.font end
 
-	-- ═══════════════ RESOLVER (precedence) ═══════════════
-	-- BASE → THEME → SCHEME → USER OVERRIDE
 	function self:resolve()
 		local st = self.state
 		local themeId = self.themes[st.theme] and st.theme or sortedKeys(self.themes)[1]
 		local def = self.themes[themeId]
 
-		-- 1) BASE → 2) THEME
 		local colors = merge(copy(self.baseColors), copy(def.colors or {}))
 
-		-- 3) SCHEME
 		if st.scheme == "light" then
 			if def.light and type(def.light.colors) == "table" and next(def.light.colors) then
 				colors = merge(colors, copy(def.light.colors))
@@ -345,7 +323,6 @@ function M.new(config)
 			end
 		end
 
-		-- 4) USER OVERRIDE
 		if st.accent then colors.accent = st.accent end
 
 		local fontPair = self.fonts[st.font] or self.fonts[self.defaults.font]
@@ -365,7 +342,6 @@ function M.new(config)
 			if def[key] ~= nil then theme[key] = copy(def[key]) end
 		end
 
-		-- perfMode: turunkan efek tanpa mengubah state asli
 		local styleId = st.style
 		local blur, motion = st.blur, st.motion
 		if st.perfMode then
@@ -393,16 +369,15 @@ function M.new(config)
 		}
 	end
 
-	-- ═══════════════ APPLY ═══════════════
 	local function push(lib, resolved)
 		if type(lib) ~= "table" or lib.alive == false then return end
-		if lib.setTheme then lib:setTheme(resolved.theme, false) end -- false = clear override layer lib
+		if lib.setTheme then lib:setTheme(resolved.theme, false) end
 		if lib.setStyle then lib:setStyle(resolved.style) end
 		if lib.setMotion then lib:setMotion(resolved.motion) end
 		if lib.setBlur then lib:setBlur(resolved.blur) end
 		if lib.setScale then lib:setScale(resolved.scale) end
 		if lib.setToggleKey then lib:setToggleKey(resolved.toggleKey) end
-		if lib.setGlassLevel then lib:setGlassLevel(resolved.glassLevel) end -- paling akhir
+		if lib.setGlassLevel then lib:setGlassLevel(resolved.glassLevel) end
 	end
 
 	local function notify(changedKey)
@@ -442,7 +417,6 @@ function M.new(config)
 		end)
 	end
 
-	-- ═══════════════ PUBLIC API ═══════════════
 	function self:get(key) return self.state[key] end
 	function self:snapshot() return copy(self.state) end
 	function self:themeList() return sortedKeys(self.themes) end
@@ -454,7 +428,7 @@ function M.new(config)
 		if not ok then return false, norm end
 		if self.state[key] == norm then return true end
 		self.state[key] = norm
-		if key == "theme" then self.state.accent = nil end -- precedence: theme menang
+		if key == "theme" then self.state.accent = nil end
 		self:apply(key)
 		self:_persist()
 		return true
@@ -511,7 +485,6 @@ function M.new(config)
 		return true
 	end
 
-	-- window baru: daftarkan tema + langsung pakai settings sekarang
 	function self:attach(lib)
 		if type(lib) ~= "table" then return false end
 		if type(lib.registerTheme) == "function" then
