@@ -1,10 +1,10 @@
--- RLibrary · settings/Settings.luau · v1.0.0
+-- RLibrary · settings/Settings.luau · v1.0.1
 -- State + precedence resolver + persist + apply-to-all. Tanpa UI.
 -- Pakai: local Settings = loadstring(src)() ; local S = Settings.new{ library = UI, themes = registry, styles = styleRegistry }
 
 local HS = game:GetService("HttpService")
 
-local M = {version = "1.0.0", name = "RLibrary.Settings"}
+local M = {version = "1.0.1", name = "RLibrary.Settings"}
 
 -- ═══════════════════════════════════════════
 -- DEFAULTS & SPEC
@@ -16,6 +16,7 @@ local DEFAULTS = {
 	font = "Gotham",
 	motion = true,
 	blur = true,
+	glassLevel = 5,
 	radius = 12,
 	btnRadius = 6,
 	strokeW = 1,
@@ -37,6 +38,7 @@ local SPEC = {
 	blur = {kind = "bool"},
 	persist = {kind = "bool"},
 	perfMode = {kind = "bool"},
+	glassLevel = {kind = "number", min = 0, max = 10},
 	radius = {kind = "number", min = 0, max = 32, round = true},
 	btnRadius = {kind = "number", min = 0, max = 24, round = true},
 	strokeW = {kind = "number", min = 0, max = 5},
@@ -219,12 +221,15 @@ function M.new(config)
 	-- registry style
 	local styleSource = config.styles
 	if type(styleSource) ~= "table" then
-		styleSource = (self.library and self.library.STYLES) or {default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0}}
+		styleSource = (self.library and self.library.STYLES)
+			or {default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0}}
 	end
 	for id, def in pairs(styleSource) do
 		if type(def) == "table" then self.styles[id] = copy(def) end
 	end
-	if not next(self.styles) then self.styles.default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0} end
+	if not next(self.styles) then
+		self.styles.default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0}
+	end
 
 	-- font tersedia
 	for _, def in ipairs(FONT_DEFS) do
@@ -297,7 +302,7 @@ function M.new(config)
 			return false, "bad_color"
 
 		elseif spec.kind == "keycode" then
-			if type(value) == "string" and enumFont then
+			if type(value) == "string" then
 				local ok, item = pcall(function() return Enum.KeyCode[value] end)
 				if ok and typeof(item) == "EnumItem" then return true, value end
 			end
@@ -319,11 +324,14 @@ function M.new(config)
 	end
 	if not self.themes[self.state.theme] then self.state.theme = sortedKeys(self.themes)[1] end
 	if not self.styles[self.state.style] then self.state.style = sortedKeys(self.styles)[1] end
+	if not self.fonts[self.state.font] then self.state.font = self.defaults.font end
 
 	-- ═══════════════ RESOLVER (precedence) ═══════════════
+	-- BASE → THEME → SCHEME → USER OVERRIDE
 	function self:resolve()
 		local st = self.state
-		local def = self.themes[st.theme] or self.themes[sortedKeys(self.themes)[1]]
+		local themeId = self.themes[st.theme] and st.theme or sortedKeys(self.themes)[1]
+		local def = self.themes[themeId]
 
 		-- 1) BASE → 2) THEME
 		local colors = merge(copy(self.baseColors), copy(def.colors or {}))
@@ -341,13 +349,16 @@ function M.new(config)
 		if st.accent then colors.accent = st.accent end
 
 		local fontPair = self.fonts[st.font] or self.fonts[self.defaults.font]
+		local regular = (fontPair and fontPair.regular) or Enum.Font.Gotham
+		local bold = (fontPair and fontPair.bold) or regular
+
 		local theme = {
 			colors = colors,
 			radius = st.radius,
 			buttonRadius = st.btnRadius,
 			strokeWidth = st.strokeW,
-			font = fontPair.regular,
-			boldFont = fontPair.bold,
+			font = regular,
+			boldFont = bold,
 		}
 		if st.strokeC then theme.strokeColor = st.strokeC end
 		for _, key in ipairs({"spacing", "padding", "sidebarWidth", "titleHeight", "navHeight", "windowSize", "typography"}) do
@@ -359,19 +370,25 @@ function M.new(config)
 		local blur, motion = st.blur, st.motion
 		if st.perfMode then
 			blur, motion = false, false
-			if styleId == "liquidglass" then styleId = self.styles.transparent and "transparent" or styleId end
+			if styleId == "liquidglass" then
+				styleId = self.styles.transparent and "transparent" or styleId
+			end
 		end
+
+		local styleTable = copy(self.styles[styleId] or self.styles[sortedKeys(self.styles)[1]])
+		styleTable.glassLevel = st.glassLevel
 
 		return {
 			theme = theme,
-			style = copy(self.styles[styleId] or self.styles[sortedKeys(self.styles)[1]]),
+			style = styleTable,
 			styleId = styleId,
+			glassLevel = st.glassLevel,
 			blur = blur,
 			motion = motion,
 			scale = st.scale,
 			toggleKey = st.toggleKey,
 			scheme = st.scheme,
-			themeId = st.theme,
+			themeId = themeId,
 			accentHex = colors.accent,
 		}
 	end
@@ -379,12 +396,13 @@ function M.new(config)
 	-- ═══════════════ APPLY ═══════════════
 	local function push(lib, resolved)
 		if type(lib) ~= "table" or lib.alive == false then return end
-		lib:setTheme(resolved.theme, false) -- false = clear override layer lib
-		lib:setStyle(resolved.style)
-		lib:setMotion(resolved.motion)
-		lib:setBlur(resolved.blur)
-		lib:setScale(resolved.scale)
-		lib:setToggleKey(resolved.toggleKey)
+		if lib.setTheme then lib:setTheme(resolved.theme, false) end -- false = clear override layer lib
+		if lib.setStyle then lib:setStyle(resolved.style) end
+		if lib.setMotion then lib:setMotion(resolved.motion) end
+		if lib.setBlur then lib:setBlur(resolved.blur) end
+		if lib.setScale then lib:setScale(resolved.scale) end
+		if lib.setToggleKey then lib:setToggleKey(resolved.toggleKey) end
+		if lib.setGlassLevel then lib:setGlassLevel(resolved.glassLevel) end -- paling akhir
 	end
 
 	local function notify(changedKey)
@@ -466,6 +484,7 @@ function M.new(config)
 		self.state = copy(self.defaults)
 		if not self.themes[self.state.theme] then self.state.theme = sortedKeys(self.themes)[1] end
 		if not self.styles[self.state.style] then self.state.style = sortedKeys(self.styles)[1] end
+		if not self.fonts[self.state.font] then self.state.font = self.defaults.font end
 		self:apply("reset")
 		self:_persist()
 		return true
@@ -517,7 +536,11 @@ function M.new(config)
 		return HS:JSONEncode({
 			module = M.name, version = M.version,
 			state = self.state,
-			resolved = {themeId = self.resolved and self.resolved.themeId, styleId = self.resolved and self.resolved.styleId},
+			resolved = {
+				themeId = self.resolved and self.resolved.themeId,
+				styleId = self.resolved and self.resolved.styleId,
+				glassLevel = self.resolved and self.resolved.glassLevel,
+			},
 		})
 	end
 
