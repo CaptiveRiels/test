@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.7.0
+-- RLibrary · UILibrary.luau · v0.7.1
 -- Universal UI kit: window, sidebar, tabs, themes, styles, elements, runtime setters.
--- Pakai: local UI = loadstring(src)() ; local win = UI.new{...}
+-- v0.7.1: + setSettingsHandler/openSettings (P13), + glassLevel 0–10 & glass off-switch (P14)
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.7.0", name = "RLibrary", instances = {}}
+local M = {version = "0.7.1", name = "RLibrary", instances = {}}
 
 -- ═══════════════════════════════════════════
 -- BASE / THEMES / STYLES
@@ -128,7 +128,7 @@ local function defaultParent()
 end
 
 -- ═══════════════════════════════════════════
--- LIQUID GLASS (P3: lazy folder, nama acak)
+-- LIQUID GLASS (lazy folder, level-aware, off-switch)
 -- ═══════════════════════════════════════════
 local glassFolder = nil
 local function ensureGlassFolder()
@@ -185,7 +185,7 @@ local function glassAbsT(gui)
 	return math.round((1 - op) * 1000) / 1000
 end
 
-local function attachGlass(gui)
+local function attachGlass(gui, levelFn)
 	if gui:GetAttribute("__glass") then return end
 	gui:SetAttribute("__glass", true)
 
@@ -252,6 +252,7 @@ local function attachGlass(gui)
 	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
 		local camera = workspace.CurrentCamera
 		if not camera then return end
+		if gui:GetAttribute("__glassOff") then container.Parent = nil; return end
 		if gui.AbsoluteSize ~= lastSize or glassCorner(gui) ~= lastRadius then rebuild() end
 		if not glassVisible(gui) then container.Parent = nil; return end
 		local rect = glassBounds(gui)
@@ -273,6 +274,8 @@ local function attachGlass(gui)
 		local ww, wh = (rgt - lft).Magnitude, (top - bot).Magnitude
 		local guiRot = CFrame.Angles(0, 0, math.rad(-gui.AbsoluteRotation))
 		local at = glassAbsT(gui)
+		local level = math.clamp((levelFn and levelFn() or 5), 0, 10)
+		local paneT = 1 - (level / 10) * 0.2
 		hl.FillTransparency = math.clamp(0.9 + 0.1 * at, 0, 1)
 
 		for _, d in ipairs(panes) do
@@ -284,7 +287,7 @@ local function attachGlass(gui)
 			else
 				d.Part.Size = Vector3.new(0.01, d.RelH * wh + 0.001, d.RelW * ww + 0.001)
 			end
-			d.Part.Transparency = math.clamp(1 - (1 - at) * 0.1, 0, 1)
+			d.Part.Transparency = math.clamp(paneT + (1 - paneT) * at, 0, 1)
 			d.Part.CFrame = CFrame.new(cwp + wo) * renderCF.Rotation * guiRot * d.Rot * glassRotation
 		end
 	end)
@@ -298,7 +301,7 @@ local function attachGlass(gui)
 end
 
 -- ═══════════════════════════════════════════
--- INSTANCE REGISTRY (P11)
+-- INSTANCE REGISTRY
 -- ═══════════════════════════════════════════
 function M.applyToAll(fn)
 	for i = #M.instances, 1, -1 do
@@ -331,6 +334,7 @@ function M.new(config)
 		userScale = math.clamp(tonumber(config.scale) or 1, 0.3, 2),
 		toggleKey = config.toggleKey or "RightShift",
 		onSettings = config.onSettings,
+		glassLevel = math.clamp(tonumber(config.glassLevel) or 5, 0, 10),
 	}
 
 	self.style = resolveStyle(config.style)
@@ -348,15 +352,15 @@ function M.new(config)
 	self.theme = resolve()
 	local theme, style = self.theme, self.style
 
-	-- P2: baca save DI AWAL, dipakai register() saat elemen dibuat
+	local minimized, normalSize = false, nil
+	local layout
+
+	-- P2: baca save DI AWAL
 	self._pending = nil
 	if self.save then
 		local ok, data = pcall(function() return HS:JSONDecode(readfile(self.file)) end)
 		if ok and type(data) == "table" then self._pending = data end
 	end
-
-	local minimized, normalSize = false, nil
-	local layout
 
 	local function connect(signal, fn)
 		self.connections[#self.connections + 1] = signal:Connect(fn)
@@ -391,7 +395,6 @@ function M.new(config)
 		return item
 	end
 
-	-- P7: corner registry
 	local function corner(parent, radius, kind, delta)
 		local item = make("UICorner", {CornerRadius = UDim.new(0, math.max(0, radius))}, parent)
 		if kind then
@@ -428,7 +431,6 @@ function M.new(config)
 		if not ok then warn("[RLibrary] " .. tostring(err)) end
 	end
 
-	-- P9: semua animasi lewat guard motion
 	local function tween(item, info, props)
 		if not self.motion then
 			for k, v in pairs(props) do pcall(function() item[k] = v end) end
@@ -450,7 +452,6 @@ function M.new(config)
 		end)
 	end
 
-	-- P1: register keyed by flag + label, restore dari _pending
 	local function register(handle)
 		handle.flag = handle.flag or handle.label
 		handle.set = function(value, quiet)
@@ -561,7 +562,6 @@ function M.new(config)
 		return button
 	end
 
-	-- P5: tombol settings
 	self.settingsButton = nil
 	if config.showSettings ~= false then
 		self.settingsButton = barButton(config.settingsGlyph or "⚙", -110)
@@ -601,9 +601,11 @@ function M.new(config)
 	local function updateBlur()
 		if self.blur then self.blur:Destroy(); self.blur = nil end
 		if self.style.glassTag then
-			attachGlass(self.win)
+			self.win:SetAttribute("__glassOff", false)
+			attachGlass(self.win, function() return self.glassLevel or 5 end)
 			return
 		end
+		self.win:SetAttribute("__glassOff", true)
 		if self.blurEnabled and (self.style.blur or 0) > 0 then
 			self.blur = make("BlurEffect", {
 				Name = "__RBlur", Size = self.style.blur, Enabled = self.win.Visible,
@@ -617,7 +619,8 @@ function M.new(config)
 			local s = make("Frame", {
 				Name = "__RSheen", Size = UDim2.fromScale(1, 1),
 				BackgroundColor3 = self.style.frost and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
-				BackgroundTransparency = self.style.frost and 0.88 or 0,
+				BackgroundTransparency = self.style.frost
+					and (1 - (math.clamp(self.glassLevel or 5, 0, 10) / 10) * 0.24) or 0,
 				BorderSizePixel = 0, ZIndex = 50,
 			}, self.win)
 			corner(s, theme.radius, "win")
@@ -783,7 +786,7 @@ function M.new(config)
 			corner(pick, theme.buttonRadius, "btn")
 			tint(pick, "BackgroundColor3", "side", "sidebar")
 			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, pick)
-			self.labels[#self.labels + 1] = {item = pick, color = "text", bold = false} -- P4
+			self.labels[#self.labels + 1] = {item = pick, color = "text", bold = false}
 
 			local function closePopup()
 				if self.popup then self.popup:Destroy(); self.popup = nil end
@@ -844,7 +847,7 @@ function M.new(config)
 			corner(field, theme.buttonRadius, "btn")
 			tint(field, "BackgroundColor3", "side", "sidebar")
 			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, field)
-			self.labels[#self.labels + 1] = {item = field, color = "text", bold = false} -- P4
+			self.labels[#self.labels + 1] = {item = field, color = "text", bold = false}
 			local handle = {label = text, kind = "input", value = "", callback = callback}
 			handle.apply = function(v) field.Text = tostring(v) end
 			register(handle)
@@ -863,7 +866,7 @@ function M.new(config)
 			}, card)
 			corner(box, theme.buttonRadius, "btn")
 			tint(box, "BackgroundColor3", "side", "sidebar")
-			self.labels[#self.labels + 1] = {item = box, color = "muted", bold = false} -- P4
+			self.labels[#self.labels + 1] = {item = box, color = "muted", bold = false}
 			local handle = {label = text, kind = "keybind", value = type(value) == "string" and value or "None", callback = callback}
 			handle.apply = function(v) if not capture then box.Text = tostring(v) end end
 			register(handle)
@@ -988,7 +991,7 @@ function M.new(config)
 						local v = {r = handle.value.r, g = handle.value.g, b = handle.value.b, a = handle.value.a}
 						v[key] = math.floor(q * maxv + 0.5)
 						fl.Size = UDim2.fromScale(q, 1)
-						handle.set(v) -- real-time (save di-debounce)
+						handle.set(v)
 					end
 					connect(tr.InputBegan, function(i)
 						if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -1052,7 +1055,7 @@ function M.new(config)
 		return true
 	end
 
-	-- ═══════════════ APPLY VISUALS (P7/P8/P10) ═══════════════
+	-- ═══════════════ APPLY VISUALS ═══════════════
 	local function prune(list)
 		for i = #list, 1, -1 do
 			local item = list[i].item
@@ -1155,12 +1158,14 @@ function M.new(config)
 			updateBlur()
 			updateSheen()
 		end
+		if self.sheen and self.style.frost then
+			self.sheen.BackgroundTransparency = 1 - (math.clamp(self.glassLevel or 5, 0, 10) / 10) * 0.24
+		end
 		if self.blur then self.blur.Enabled = self.win.Visible end
 
 		if layout then layout() end
 	end
 
-	-- P10: coalesce
 	local function scheduleApply()
 		if self._applyQueued or not self.alive then return end
 		self._applyQueued = true
@@ -1170,7 +1175,7 @@ function M.new(config)
 		end)
 	end
 
-	-- ═══════════════ RUNTIME SETTERS (P6/P8/P9/P12) ═══════════════
+	-- ═══════════════ RUNTIME SETTERS ═══════════════
 	function self:registerTheme(name, def)
 		assert(type(name) == "string" and name ~= "", "Theme name must be a non-empty string")
 		assert(type(def) == "table", "Theme definition must be a table")
@@ -1195,6 +1200,9 @@ function M.new(config)
 
 	function self:setStyle(value)
 		self.style = resolveStyle(value)
+		if tonumber(self.style.glassLevel) then
+			self.glassLevel = math.clamp(tonumber(self.style.glassLevel), 0, 10)
+		end
 		scheduleApply()
 		return self.style
 	end
@@ -1282,6 +1290,36 @@ function M.new(config)
 		return false
 	end
 
+	-- P14
+	function self:setGlassLevel(value)
+		local n = tonumber(value)
+		if not n then return false end
+		self.glassLevel = math.clamp(n, 0, 10)
+		if self.sheen and self.style.frost then
+			self.sheen.BackgroundTransparency = 1 - (self.glassLevel / 10) * 0.24
+		end
+		return self.glassLevel
+	end
+
+	function self:getGlassLevel()
+		return self.glassLevel or 5
+	end
+
+	-- P13
+	function self:setSettingsHandler(fn)
+		self.onSettings = type(fn) == "function" and fn or nil
+		return self
+	end
+
+	function self:openSettings()
+		if type(self.onSettings) == "function" then
+			run(self.onSettings)
+		else
+			self:toast("Settings", "Handler belum dipasang")
+		end
+		return self
+	end
+
 	function self:show()
 		self.win.Visible = true
 		if self.blur then self.blur.Enabled = true end
@@ -1318,10 +1356,7 @@ function M.new(config)
 	end)
 
 	if self.settingsButton then
-		connect(self.settingsButton.Activated, function()
-			if type(self.onSettings) == "function" then run(self.onSettings)
-			else self:toast("Settings", "onSettings belum di-wire") end
-		end)
+		connect(self.settingsButton.Activated, function() self:openSettings() end)
 	end
 
 	connect(UIS.InputBegan, function(input, processed)
