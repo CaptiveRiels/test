@@ -1,4 +1,4 @@
--- RLibrary · UILibrary.luau · v0.7.1
+-- RLibrary · UILibrary.luau · v0.7.2
 -- Universal UI kit: window, sidebar, tabs, themes, styles, elements, runtime setters.
 -- Pakai: local UI = loadstring(src)() ; local win = UI.new{...}
 
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.7.1", name = "RLibrary", instances = {}}
+local M = {version = "0.7.2", name = "RLibrary", instances = {}}
 
 -- ═══════════════════════════════════════════
 -- BASE / THEMES / STYLES
@@ -45,7 +45,7 @@ local THEMES = {
 local STYLES = {
 	default     = {window = 0,    sidebar = 0,    card = 0,    stroke = 0.3,  blur = 0},
 	transparent = {window = 0.45, sidebar = 0.30, card = 0.16, stroke = 0.45, blur = 0},
-	liquidglass = {window = 0.7,  sidebar = 0.5,  card = 0.25, stroke = 0.35, blur = 0, frost = true, glassTag = "LiquidGlass", glassLevel = 5},
+	liquidglass = {window = 0.7,  sidebar = 0.5,  card = 0.25, stroke = 0.35, blur = 0, frost = true, glassTag = "LiquidGlass", glassLevel = 2},
 }
 
 M.BASE, M.THEMES, M.STYLES = BASE, THEMES, STYLES
@@ -128,7 +128,7 @@ local function defaultParent()
 end
 
 -- ═══════════════════════════════════════════
--- LIQUID GLASS  (P3 lazy folder · P14 level + off-switch)
+-- LIQUID GLASS · pane Transparency 0–10 (raw property)
 -- ═══════════════════════════════════════════
 local glassFolder = nil
 local function ensureGlassFolder()
@@ -202,7 +202,7 @@ local function attachGlass(gui, levelFn)
 
 	local function pane()
 		local p = Instance.new("Part")
-		p.Size, p.Transparency, p.Material = Vector3.new(0.01, 1, 1), 1, Enum.Material.Glass
+		p.Size, p.Transparency, p.Material = Vector3.new(0.01, 1, 1), 2, Enum.Material.Glass
 		p.Color, p.Anchored, p.CanCollide = Color3.new(0, 0, 0), true, false
 		p.CanTouch, p.CanQuery, p.CastShadow = false, false, false
 		p.Parent = container
@@ -275,8 +275,9 @@ local function attachGlass(gui, levelFn)
 		local guiRot = CFrame.Angles(0, 0, math.rad(-gui.AbsoluteRotation))
 		local at = glassAbsT(gui)
 
-		local level = math.clamp((levelFn and levelFn() or 5), 0, 10)
-		local paneT = 1 - (level / 10) * 0.2
+		-- raw property 0–10 · 2 = refraksi bergelombang terlihat
+		local level = math.clamp((levelFn and levelFn() or 2), 0, 10)
+		local paneT = math.max(0, level - at)
 		hl.FillTransparency = math.clamp(0.9 + 0.1 * at, 0, 1)
 
 		for _, d in ipairs(panes) do
@@ -288,7 +289,7 @@ local function attachGlass(gui, levelFn)
 			else
 				d.Part.Size = Vector3.new(0.01, d.RelH * wh + 0.001, d.RelW * ww + 0.001)
 			end
-			d.Part.Transparency = math.clamp(paneT + (1 - paneT) * at, 0, 1)
+			d.Part.Transparency = paneT
 			d.Part.CFrame = CFrame.new(cwp + wo) * renderCF.Rotation * guiRot * d.Rot * glassRotation
 		end
 	end)
@@ -302,7 +303,7 @@ local function attachGlass(gui, levelFn)
 end
 
 -- ═══════════════════════════════════════════
--- INSTANCE REGISTRY (P11)
+-- INSTANCE REGISTRY
 -- ═══════════════════════════════════════════
 function M.applyToAll(fn)
 	for i = #M.instances, 1, -1 do
@@ -328,7 +329,7 @@ function M.new(config)
 		handles = {}, flags = {}, alive = true,
 		blurEnabled = config.blur ~= false,
 		motion = config.motion ~= false,
-		glassLevel = math.clamp(tonumber(config.glassLevel) or 5, 0, 10),
+		glassLevel = math.clamp(tonumber(config.glassLevel) or 2, 0, 10),
 		save = config.save == true,
 		file = config.file or "rlibrary-state.json",
 		themes = {},
@@ -357,7 +358,6 @@ function M.new(config)
 	self.theme = resolve()
 	local theme, style = self.theme, self.style
 
-	-- P2: baca save DI AWAL
 	self._pending = nil
 	if self.save then
 		local ok, data = pcall(function() return HS:JSONDecode(readfile(self.file)) end)
@@ -400,7 +400,6 @@ function M.new(config)
 		return item
 	end
 
-	-- P7: corner registry
 	local function corner(parent, radius, kind, delta)
 		local item = make("UICorner", {CornerRadius = UDim.new(0, math.max(0, radius))}, parent)
 		if kind then
@@ -437,7 +436,6 @@ function M.new(config)
 		if not ok then warn("[RLibrary] " .. tostring(err)) end
 	end
 
-	-- P9: guard motion
 	local function tween(item, info, props)
 		if not self.motion then
 			for k, v in pairs(props) do pcall(function() item[k] = v end) end
@@ -459,7 +457,6 @@ function M.new(config)
 		end)
 	end
 
-	-- P1: register flag+label, restore _pending
 	local function register(handle)
 		handle.flag = handle.flag or handle.label
 		handle.set = function(value, quiet)
@@ -570,7 +567,6 @@ function M.new(config)
 		return button
 	end
 
-	-- P5: tombol settings
 	self.settingsButton = nil
 	if config.showSettings ~= false then
 		self.settingsButton = barButton(config.settingsGlyph or "⚙", -110)
@@ -607,15 +603,11 @@ function M.new(config)
 		Position = UDim2.fromOffset(theme.sidebarWidth, 0), BackgroundTransparency = 1,
 	}, self.body)
 
-	local function frostTransparency()
-		return 1 - (math.clamp(self.glassLevel or 5, 0, 10) / 10) * 0.24
-	end
-
 	local function updateBlur()
 		if self.blur then self.blur:Destroy(); self.blur = nil end
 		if self.style.glassTag then
 			self.win:SetAttribute("__glassOff", false)
-			attachGlass(self.win, function() return self.glassLevel or 5 end)
+			attachGlass(self.win, function() return self.glassLevel or 2 end)
 			return
 		end
 		self.win:SetAttribute("__glassOff", true)
@@ -632,7 +624,7 @@ function M.new(config)
 			local s = make("Frame", {
 				Name = "__RSheen", Size = UDim2.fromScale(1, 1),
 				BackgroundColor3 = self.style.frost and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
-				BackgroundTransparency = self.style.frost and frostTransparency() or 0,
+				BackgroundTransparency = self.style.frost and 0.88 or 0,
 				BorderSizePixel = 0, ZIndex = 50,
 			}, self.win)
 			corner(s, theme.radius, "win")
@@ -798,7 +790,7 @@ function M.new(config)
 			corner(pick, theme.buttonRadius, "btn")
 			tint(pick, "BackgroundColor3", "side", "sidebar")
 			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, pick)
-			self.labels[#self.labels + 1] = {item = pick, color = "text", bold = false} -- P4
+			self.labels[#self.labels + 1] = {item = pick, color = "text", bold = false}
 
 			local function closePopup()
 				if self.popup then self.popup:Destroy(); self.popup = nil end
@@ -859,7 +851,7 @@ function M.new(config)
 			corner(field, theme.buttonRadius, "btn")
 			tint(field, "BackgroundColor3", "side", "sidebar")
 			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, field)
-			self.labels[#self.labels + 1] = {item = field, color = "text", bold = false} -- P4
+			self.labels[#self.labels + 1] = {item = field, color = "text", bold = false}
 			local handle = {label = text, kind = "input", value = "", callback = callback}
 			handle.apply = function(v) field.Text = tostring(v) end
 			register(handle)
@@ -878,7 +870,7 @@ function M.new(config)
 			}, card)
 			corner(box, theme.buttonRadius, "btn")
 			tint(box, "BackgroundColor3", "side", "sidebar")
-			self.labels[#self.labels + 1] = {item = box, color = "muted", bold = false} -- P4
+			self.labels[#self.labels + 1] = {item = box, color = "muted", bold = false}
 			local handle = {label = text, kind = "keybind", value = type(value) == "string" and value or "None", callback = callback}
 			handle.apply = function(v) if not capture then box.Text = tostring(v) end end
 			register(handle)
@@ -1053,7 +1045,8 @@ function M.new(config)
 		return tab
 	end
 
-	function self:select(target)
+	-- keepScroll = true → jangan reset posisi scroll (dipakai saat refresh visual)
+	function self:select(target, keepScroll)
 		target = type(target) == "table" and target or self.tabMap[target]
 		if not target then return false end
 		for _, tab in ipairs(self.tabs) do
@@ -1063,7 +1056,9 @@ function M.new(config)
 			tab.nav.TextColor3 = selected and self.theme.color3.accent or self.theme.color3.muted
 		end
 		self.selected = target
-		target.page.CanvasPosition = Vector2.zero
+		if not keepScroll then
+			target.page.CanvasPosition = Vector2.zero
+		end
 		return true
 	end
 
@@ -1077,6 +1072,11 @@ function M.new(config)
 
 	local function applyVisuals()
 		theme, style = self.theme, self.style
+
+		-- simpan posisi scroll semua page + nav sebelum refresh
+		local scrollMemo = {}
+		for _, tab in ipairs(self.tabs) do scrollMemo[tab.name] = tab.page.CanvasPosition end
+		local navMemo = self.nav.CanvasPosition
 
 		prune(self.labels); prune(self.tints); prune(self.corners)
 
@@ -1162,7 +1162,7 @@ function M.new(config)
 			if handle.apply then handle.apply(handle.value) end
 		end
 
-		if self.selected then self:select(self.selected) end
+		if self.selected then self:select(self.selected, true) end
 
 		local sig = styleSig()
 		if sig ~= self._styleSig then
@@ -1170,15 +1170,18 @@ function M.new(config)
 			updateBlur()
 			updateSheen()
 		end
-		if self.sheen and self.style.frost then
-			self.sheen.BackgroundTransparency = frostTransparency()
-		end
 		if self.blur then self.blur.Enabled = self.win.Visible end
 
 		if layout then layout() end
+
+		-- pulihkan posisi scroll (tidak lompat ke atas saat ganti setting)
+		for _, tab in ipairs(self.tabs) do
+			local memo = scrollMemo[tab.name]
+			if memo then tab.page.CanvasPosition = memo end
+		end
+		self.nav.CanvasPosition = navMemo
 	end
 
-	-- P10: coalesce
 	local function scheduleApply()
 		if self._applyQueued or not self.alive then return end
 		self._applyQueued = true
@@ -1306,22 +1309,18 @@ function M.new(config)
 		return false
 	end
 
-	-- P14: glass level 0–10
+	-- glassLevel = nilai Transparency mentah part glass (0–10). 2 = gelombang terlihat.
 	function self:setGlassLevel(value)
 		local n = tonumber(value)
 		if not n then return false end
 		self.glassLevel = math.clamp(n, 0, 10)
-		if self.sheen and self.style.frost then
-			self.sheen.BackgroundTransparency = frostTransparency()
-		end
 		return self.glassLevel
 	end
 
 	function self:getGlassLevel()
-		return self.glassLevel or 5
+		return self.glassLevel or 2
 	end
 
-	-- P13: settings API
 	function self:setSettingsHandler(fn)
 		self.onSettings = type(fn) == "function" and fn or nil
 		return self
