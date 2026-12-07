@@ -1,8 +1,8 @@
--- RLibrary · settings/Settings.luau · v1.1.0
+-- RLibrary · settings/Settings.luau · v1.2.0
 -- State, precedence resolver, persistence, apply-to-all. No UI.
 
 local HS = game:GetService("HttpService")
-local M = {version = "1.1.0", name = "RLibrary.Settings"}
+local M = {version = "1.2.0", name = "RLibrary.Settings"}
 
 local DEFAULTS = {
 	scheme = "dark",
@@ -13,6 +13,9 @@ local DEFAULTS = {
 	blur = true,
 	glassWarp = 2,
 	uiAlpha = nil,
+	textColor = nil,
+	textScale = 100,
+	textOutline = true,
 	radius = 12,
 	btnRadius = 6,
 	strokeW = 1,
@@ -30,7 +33,10 @@ local SPEC = {
 	font = {kind = "font"},
 	accent = {kind = "color?"},
 	strokeC = {kind = "color?"},
+	textColor = {kind = "color?"},
 	uiAlpha = {kind = "number?", min = 0, max = 90, round = true},
+	textScale = {kind = "number", min = 80, max = 130, round = true},
+	textOutline = {kind = "bool"},
 	motion = {kind = "bool"},
 	blur = {kind = "bool"},
 	persist = {kind = "bool"},
@@ -46,14 +52,14 @@ local SPEC = {
 
 local FALLBACK_COLORS = {
 	bg = "0F141A", side = "141B23", card = "1A222C", line = "28333F",
-	text = "E9F0F4", muted = "9FB0BE", faint = "7C8C9A", accent = "45D6A6",
+	text = "FFFFFF", muted = "C3D0DA", faint = "9AAAB8", accent = "45D6A6",
 }
 
 local LIGHT_MAP = {
-	bg = {v = 0.97, sf = 0.30}, side = {v = 0.93, sf = 0.36},
-	card = {v = 1.00, sf = 0.20}, line = {v = 0.82, sf = 0.42},
-	text = {v = 0.13, sf = 0.85}, muted = {v = 0.38, sf = 0.65},
-	faint = {v = 0.55, sf = 0.50}, accent = {v = 0.62, sf = 1.00},
+	bg = {v = 0.97, sf = 0.28}, side = {v = 0.93, sf = 0.34},
+	card = {v = 1.00, sf = 0.18}, line = {v = 0.80, sf = 0.40},
+	text = {v = 0.10, sf = 0.80}, muted = {v = 0.30, sf = 0.60},
+	faint = {v = 0.44, sf = 0.48}, accent = {v = 0.60, sf = 1.00},
 }
 
 local FONT_DEFS = {
@@ -269,7 +275,7 @@ function M.new(config)
 	for key in pairs(SPEC) do
 		local ok, n = normalize(key, self.state[key])
 		if ok then self.state[key] = n
-		elseif key == "accent" or key == "strokeC" or key == "uiAlpha" then self.state[key] = nil
+		elseif key == "accent" or key == "strokeC" or key == "uiAlpha" or key == "textColor" then self.state[key] = nil
 		else self.state[key] = copy(self.defaults[key]) end
 	end
 	if not self.themes[self.state.theme] then self.state.theme = sortedKeys(self.themes)[1] end
@@ -297,6 +303,7 @@ function M.new(config)
 			end
 		end
 		if st.accent then colors.accent = st.accent end
+		if st.textColor then colors.text = st.textColor end
 
 		local fp = self.fonts[st.font] or self.fonts[self.defaults.font]
 		local theme = {
@@ -334,6 +341,7 @@ function M.new(config)
 		return {
 			theme = theme, style = styleTable, styleId = styleId,
 			glassWarp = st.glassWarp, uiAlpha = alpha,
+			textScale = st.textScale, textOutline = st.textOutline, textColor = st.textColor,
 			blur = blur, motion = motion,
 			scale = st.scale / 100, toggleKey = st.toggleKey,
 			compact = st.compact, scheme = st.scheme, themeId = themeId,
@@ -351,9 +359,10 @@ function M.new(config)
 		if lib.setBlur then lib:setBlur(r.blur) end
 		if lib.setScale then lib:setScale(r.scale) end
 		if lib.setToggleKey then lib:setToggleKey(r.toggleKey) end
-		if lib.setCompact then
-			lib:setCompact(r.compact == "auto" and nil or (r.compact == "on"))
-		end
+		if lib.setCompact then lib:setCompact(r.compact == "auto" and nil or (r.compact == "on")) end
+		if lib.setTextScale then lib:setTextScale(r.textScale) end
+		if lib.setTextOutline then lib:setTextOutline(r.textOutline) end
+		if lib.setTextColor then lib:setTextColor(r.textColor) end
 		if lib.setGlassWarp then lib:setGlassWarp(r.glassWarp) end
 	end
 
@@ -404,7 +413,7 @@ function M.new(config)
 		if not ok then return false, n end
 		if self.state[key] == n then return true end
 		self.state[key] = n
-		if key == "theme" then self.state.accent = nil end
+		if key == "theme" then self.state.accent = nil; self.state.textColor = nil end
 		if key == "style" then self.state.uiAlpha = nil end
 		self:apply(key)
 		self:_persist()
@@ -419,7 +428,7 @@ function M.new(config)
 			if ok and self.state[k] ~= n then self.state[k] = n; changed = changed or k end
 		end
 		if not changed then return false end
-		if patch.theme ~= nil then self.state.accent = nil end
+		if patch.theme ~= nil then self.state.accent = nil; self.state.textColor = nil end
 		if patch.style ~= nil then self.state.uiAlpha = nil end
 		self:apply(changed)
 		self:_persist()
@@ -428,6 +437,7 @@ function M.new(config)
 
 	function self:clearAccent() return self:set("accent", nil) end
 	function self:clearStrokeColor() return self:set("strokeC", nil) end
+	function self:clearTextColor() return self:set("textColor", nil) end
 	function self:clearUiAlpha() return self:set("uiAlpha", nil) end
 
 	function self:reset()
@@ -486,6 +496,7 @@ function M.new(config)
 			resolved = self.resolved and {
 				themeId = self.resolved.themeId, styleId = self.resolved.styleId,
 				glassWarp = self.resolved.glassWarp, uiAlpha = self.resolved.uiAlpha,
+				textScale = self.resolved.textScale,
 			},
 		})
 	end
