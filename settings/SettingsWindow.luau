@@ -1,17 +1,12 @@
--- RLibrary · settings/SettingsWindow.luau · v1.0.2
--- GUI Settings 2 tab. Real-time via Settings.luau.
+-- RLibrary · settings/SettingsWindow.luau · v1.1.0
+-- English settings window. Live apply, conditional rows, safe popups.
 
-local M = {version = "1.0.2", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.1.0", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
-	local ok, c = pcall(Color3.fromHex, tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", ""))
+	local ok, c = pcall(Color3.fromHex, (tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", "")))
 	if not ok or typeof(c) ~= "Color3" then c = Color3.fromRGB(255, 255, 255) end
-	return {
-		r = math.floor(c.R * 255 + 0.5),
-		g = math.floor(c.G * 255 + 0.5),
-		b = math.floor(c.B * 255 + 0.5),
-		a = 1,
-	}
+	return {r = math.floor(c.R * 255 + 0.5), g = math.floor(c.G * 255 + 0.5), b = math.floor(c.B * 255 + 0.5), a = 1}
 end
 
 local function rgbToHex(v)
@@ -22,24 +17,26 @@ local function rgbToHex(v)
 		math.clamp(math.floor(tonumber(v.b) or 0), 0, 255))
 end
 
+local STYLE_LABEL = {default = "Default", transparent = "Transparent", liquidglass = "Liquid Glass"}
+
 function M.new(config)
 	config = config or {}
-	local UI = assert(config.library, "SettingsWindow: config.library wajib")
-	local S = assert(config.settings, "SettingsWindow: config.settings wajib")
+	local UI = assert(config.library, "SettingsWindow: config.library required")
+	local S = assert(config.settings, "SettingsWindow: config.settings required")
 
 	local win = UI.new({
 		title = config.title or "Settings",
-		subtitle = config.subtitle or "tampilan & perilaku",
+		subtitle = config.subtitle or "appearance & behavior",
 		guiName = config.guiName or "__rlibrary_settings",
 		displayOrder = config.displayOrder or 110,
 		save = false,
 		showSettings = false,
-		versionText = config.versionText or ("settings " .. M.version),
+		versionText = "settings " .. M.version,
 	})
 	win.onClose = function() win:hide() end
 	S:attach(win)
 
-	local controls = {}
+	local controls, extras = {}, {}
 	local syncing = false
 
 	local function put(key, value)
@@ -52,116 +49,157 @@ function M.new(config)
 		return handle
 	end
 
-	-- ═══════════════ TAB A · TAMPILAN ═══════════════
-	local A = win:tab("Tampilan")
+	local function styleChoices()
+		local list = S:styleList()
+		local labels = {}
+		for _, id in ipairs(list) do labels[#labels + 1] = STYLE_LABEL[id] or id end
+		return labels, list
+	end
 
-	A:section("Skema & Tema")
-	reg("scheme", A:dropdown("Skema Warna", {"dark", "light"}, S.state.scheme,
-		function(v) put("scheme", v) end))
+	local function styleToLabel(id) return STYLE_LABEL[id] or id end
+	local function labelToStyle(label)
+		for id, l in pairs(STYLE_LABEL) do if l == label then return id end end
+		return label
+	end
+
+	-- ═══════════ APPEARANCE ═══════════
+	local A = win:tab("Appearance")
+
+	A:section("Scheme & Theme")
+	reg("scheme", A:dropdown("Color Scheme", {"dark", "light"}, S.state.scheme,
+		function(v) put("scheme", v) end,
+		"Base palette mode applied to every window."))
 
 	reg("theme", A:dropdown("Theme", S:themeList(), S.state.theme,
-		function(v) put("theme", v) end))
+		function(v) put("theme", v) end,
+		"Preset palette. Switching it clears the accent override."))
 
-	reg("accent", A:colorpicker("Warna Aksen", hexToRgb(S.resolved and S.resolved.accentHex),
-		function(c) put("accent", rgbToHex(c)) end),
-		function(_, resolved) return hexToRgb(resolved.accentHex) end)
+	reg("accent", A:colorpicker("Accent Color", hexToRgb(S.resolved and S.resolved.accentHex),
+		function(c) put("accent", rgbToHex(c)) end,
+		"Overrides the theme accent across controls and highlights."),
+		function(_, r) return hexToRgb(r.accentHex) end)
 
-	A:button("↺ Aksen dari theme", function()
+	local accentReset = A:button("Reset accent to theme", function()
 		S:clearAccent()
-		win:toast("Aksen", "Override dihapus, warna theme dipakai")
+		win:toast("Accent", "Override removed — theme accent restored")
 	end)
+	extras.accentReset = accentReset
 
-	A:section("Gaya")
-	reg("style", A:dropdown("Style", S:styleList(), S.state.style,
-		function(v) put("style", v) end))
+	A:section("Surface")
+	local labels, ids = styleChoices()
+	reg("style", A:dropdown("Style", labels, styleToLabel(S.state.style),
+		function(v) put("style", labelToStyle(v)) end,
+		"Surface treatment for windows, sidebar and cards."),
+		function(state) return styleToLabel(state.style) end)
 
-	reg("glassLevel", A:slider("Transparansi Glass", 0, 10, S.state.glassLevel or 2,
-		function(v) put("glassLevel", v) end))
-	local glassHint = A:label("Property 0–10 · di 2 gelombang refraksi terlihat.")
-	local glassNote = A:label("Glass hanya aktif saat Style = liquidglass.")
-	glassNote.Visible = false
+	reg("uiAlpha", A:slider("UI Transparency", 0, 90, (S.resolved and S.resolved.uiAlpha) or 0,
+		function(v) put("uiAlpha", v) end,
+		"Frame opacity in percent. Resets when the style changes."),
+		function(_, r) return r.uiAlpha end)
 
-	reg("blur", A:toggle("Blur latar", S.state.blur, function(v) put("blur", v) end))
-	reg("motion", A:toggle("Animasi", S.state.motion, function(v) put("motion", v) end))
-	local perfNote = A:label("Mode performa aktif: blur & animasi mati, liquidglass → transparent.")
-	perfNote.Visible = false
+	reg("glassWarp", A:slider("Glass Distortion", 0, 10, S.state.glassWarp,
+		function(v) put("glassWarp", v) end,
+		"Raw glass part transparency. 2 shows visible refraction ripples."),
+		function(state) return state.glassWarp end)
 
-	A:section("Bentuk & Garis")
-	reg("radius", A:slider("Radius jendela", 0, 24, S.state.radius, function(v) put("radius", v) end))
-	reg("btnRadius", A:slider("Radius tombol", 0, 16, S.state.btnRadius, function(v) put("btnRadius", v) end))
-	reg("strokeW", A:slider("Tebal garis", 0, 3, S.state.strokeW, function(v) put("strokeW", v) end))
-	reg("strokeC", A:colorpicker("Warna garis",
+	reg("blur", A:toggle("Background Blur", S.state.blur,
+		function(v) put("blur", v) end,
+		"Blurs the world behind the window when the style supports it."))
+
+	reg("motion", A:toggle("Animations", S.state.motion,
+		function(v) put("motion", v) end,
+		"Knob travel, toasts and number rolls."))
+
+	A:section("Shape & Border")
+	reg("radius", A:slider("Window Radius", 0, 24, S.state.radius,
+		function(v) put("radius", v) end, "Corner rounding of the window frame."))
+	reg("btnRadius", A:slider("Control Radius", 0, 16, S.state.btnRadius,
+		function(v) put("btnRadius", v) end, "Corner rounding of cards, buttons and fields."))
+	reg("strokeW", A:slider("Border Width", 0, 3, S.state.strokeW,
+		function(v) put("strokeW", v) end, "Outline thickness around the window."))
+	reg("strokeC", A:colorpicker("Border Color",
 		hexToRgb(S.state.strokeC or (S.resolved and S.resolved.theme.colors.line)),
-		function(c) put("strokeC", rgbToHex(c)) end),
-		function(state, resolved) return hexToRgb(state.strokeC or resolved.theme.colors.line) end)
+		function(c) put("strokeC", rgbToHex(c)) end,
+		"Overrides the theme border color."),
+		function(state, r) return hexToRgb(state.strokeC or r.theme.colors.line) end)
 
-	A:button("↺ Warna garis dari theme", function()
+	local borderReset = A:button("Reset border to theme", function()
 		S:clearStrokeColor()
-		win:toast("Garis", "Override dihapus")
+		win:toast("Border", "Override removed — theme border restored")
 	end)
+	extras.borderReset = borderReset
 
-	A:section("Teks")
-	reg("font", A:dropdown("Font", S:fontList(), S.state.font, function(v) put("font", v) end))
+	A:section("Typography")
+	reg("font", A:dropdown("Font", S:fontList(), S.state.font,
+		function(v) put("font", v) end,
+		"Applies to every label, button and field."))
 
-	-- ═══════════════ TAB B · LAINNYA ═══════════════
-	local B = win:tab("Lainnya")
+	-- ═══════════ GENERAL ═══════════
+	local B = win:tab("General")
 
-	B:section("Perilaku")
-	reg("toggleKey", B:keybind("Toggle UI", S.state.toggleKey, function(v) put("toggleKey", v) end))
-	reg("scale", B:slider("Skala UI", 0.7, 1.3, S.state.scale, function(v) put("scale", v) end))
-	reg("perfMode", B:toggle("Mode performa", S.state.perfMode, function(v) put("perfMode", v) end))
-	reg("persist", B:toggle("Simpan pengaturan", S.state.persist, function(v) put("persist", v) end))
+	B:section("Behavior")
+	reg("toggleKey", B:keybind("Toggle Key", S.state.toggleKey,
+		function(v) put("toggleKey", v) end,
+		"Press to hide or show the main window. Esc cancels capture."))
+	reg("scale", B:slider("UI Scale", 70, 130, S.state.scale,
+		function(v) put("scale", v) end, "Overall size multiplier in percent."))
+	reg("compact", B:dropdown("Compact Layout", {"auto", "on", "off"}, S.state.compact,
+		function(v) put("compact", v) end,
+		"Auto switches to a top tab bar on touch and narrow screens."))
+	reg("perfMode", B:toggle("Performance Mode", S.state.perfMode,
+		function(v) put("perfMode", v) end,
+		"Forces blur and animation off, and downgrades Liquid Glass."))
+	reg("persist", B:toggle("Save Settings", S.state.persist,
+		function(v) put("persist", v) end,
+		"Keep these values between sessions."))
 
-	B:section("Jendela")
-	B:button("Reset posisi semua window", function()
+	B:section("Window")
+	B:button("Recenter all windows", function()
 		if type(UI.applyToAll) == "function" then
 			UI.applyToAll(function(inst) if inst.center then inst:center() end end)
 		end
-		win:toast("Posisi", "Semua window di-center")
+		win:toast("Position", "All windows recentered")
 	end)
-	B:button("Reset semua ke default", function()
+	B:button("Reset everything to defaults", function()
 		S:reset()
-		win:toast("Reset", "Pengaturan kembali ke default")
+		win:toast("Reset", "All settings restored to defaults")
 	end)
 
-	B:section("Info")
+	B:section("About")
 	local execName = "unknown"
 	pcall(function() execName = identifyexecutor() end)
-	B:label(("RLibrary %s · SettingsWindow %s"):format(tostring(UI.version or "?"), M.version))
+	B:label(("RLibrary %s · Settings %s"):format(tostring(UI.version or "?"), M.version))
 	B:label("Executor: " .. tostring(execName))
-	B:button("Salin diagnostics", function()
+	B:button("Copy diagnostics", function()
 		local payload = S:export()
 		if type(setclipboard) == "function" then
 			pcall(function() setclipboard(payload) end)
-			win:toast("Diagnostics", "JSON tersalin ke clipboard")
+			win:toast("Diagnostics", "JSON copied to clipboard")
 		else
 			print(payload)
-			win:toast("Diagnostics", "Clipboard tidak ada — lihat console")
+			win:toast("Diagnostics", "No clipboard — printed to console")
 		end
 	end)
-	B:button("Tutup Settings", function() win:hide() end)
+	B:button("Close settings", function() win:hide() end)
 
-	-- ═══════════════ SYNC BALIK ═══════════════
+	-- ═══════════ SYNC ═══════════
 	local function sync(state, resolved, changedKey)
 		if not resolved then return end
 		syncing = true
-		for _, record in pairs(controls) do
+		for _, rec in pairs(controls) do
 			local value
-			if record.decode then
-				value = record.decode(state, resolved)
-			else
-				value = state[record.key]
-			end
-			if value ~= nil and record.handle and record.handle.set then
-				pcall(record.handle.set, value, true)
+			if rec.decode then value = rec.decode(state, resolved)
+			else value = state[rec.key] end
+			if value ~= nil and rec.handle and rec.handle.set then
+				pcall(rec.handle.set, value, true)
 			end
 		end
-		perfNote.Visible = state.perfMode == true
-		local glassOn = (resolved.styleId == "liquidglass")
-		glassNote.Visible = not glassOn
-		glassHint.Visible = glassOn
-		if changedKey == "theme" or changedKey == "scheme" or changedKey == "reset" then
-			if win.popup then win.popup:Destroy(); win.popup = nil end
+		if controls.glassWarp then controls.glassWarp.handle.setVisible(resolved.showWarp) end
+		if controls.uiAlpha then controls.uiAlpha.handle.setVisible(resolved.showAlpha) end
+		extras.accentReset.Visible = state.accent ~= nil
+		extras.borderReset.Visible = state.strokeC ~= nil
+		if changedKey == "theme" or changedKey == "scheme" or changedKey == "style" or changedKey == "reset" then
+			if win.closePopup then win:closePopup() end
 		end
 		syncing = false
 	end
@@ -170,7 +208,6 @@ function M.new(config)
 	sync(S.state, S.resolved, "init")
 	win:hide()
 
-	-- ═══════════════ PUBLIC API ═══════════════
 	local api = {window = win, controls = controls}
 
 	function api.wireAll()
@@ -188,13 +225,11 @@ function M.new(config)
 
 	function api.refresh()
 		local function choices(key, list)
-			local record = controls[key]
-			if record and record.handle and record.handle.setChoices then
-				record.handle.setChoices(list)
-			end
+			local rec = controls[key]
+			if rec and rec.handle and rec.handle.setChoices then rec.handle.setChoices(list) end
 		end
 		choices("theme", S:themeList())
-		choices("style", S:styleList())
+		choices("style", (styleChoices()))
 		choices("font", S:fontList())
 		sync(S.state, S.resolved, "refresh")
 	end
