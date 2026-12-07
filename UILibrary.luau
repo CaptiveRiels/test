@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.7.2
--- Universal UI kit: window, sidebar, tabs, themes, styles, elements, runtime setters.
--- Pakai: local UI = loadstring(src)() ; local win = UI.new{...}
+-- RLibrary · UILibrary.luau · v0.8.0
+-- Universal UI kit. English-first, mobile-ready, glass-safe.
+-- local UI = loadstring(src)() ; local win = UI.new{...}
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,83 +10,71 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.7.2", name = "RLibrary", instances = {}}
+local M = {version = "0.8.0", name = "RLibrary", instances = {}}
 
--- ═══════════════════════════════════════════
--- BASE / THEMES / STYLES
--- ═══════════════════════════════════════════
 local BASE = {
 	colors = {
 		bg = "0F141A", side = "141B23", card = "1A222C",
-		line = "28333F", text = "E9F0F4", muted = "8B9AA8",
-		faint = "5F6E7C", accent = "45D6A6",
+		line = "28333F", text = "E9F0F4", muted = "9FB0BE",
+		faint = "7C8C9A", accent = "45D6A6",
 	},
 	radius = 12,
 	buttonRadius = 6,
 	strokeWidth = 1,
 	spacing = 8,
 	padding = 14,
-	sidebarWidth = 140,
+	sidebarWidth = 148,
 	titleHeight = 48,
 	navHeight = 32,
+	tabBarHeight = 40,
 	windowSize = {560, 380},
 	font = Enum.Font.Gotham,
 	boldFont = Enum.Font.GothamBold,
-	typography = {title = 14, subtitle = 10, body = 11, caption = 8},
+	typography = {title = 14, subtitle = 10, body = 11, caption = 9, desc = 9},
 }
 
 local THEMES = {
 	mint = {},
-	violet = {colors = {bg="12111A", side="171522", card="1E1B2B", line="2F2A41", text="EFEBF7", muted="9C93B3", faint="6E6685", accent="A78BFA"}},
-	blue   = {colors = {bg="0D1219", side="111823", card="17202C", line="243040", text="E8F0F7", muted="8FA3B8", faint="61758A", accent="60A5FA"}},
-	honey  = {colors = {bg="17130F", side="201A15", card="2A221B", line="4A3A2C", text="FAF3E9", muted="B8A893", faint="7D6B58", accent="FFB547"}},
+	violet = {colors = {bg="12111A", side="171522", card="1E1B2B", line="2F2A41", text="EFEBF7", muted="B3AAC7", faint="8E85A6", accent="A78BFA"}},
+	blue   = {colors = {bg="0D1219", side="111823", card="17202C", line="243040", text="E8F0F7", muted="A6B8CB", faint="7E92A6", accent="60A5FA"}},
+	honey  = {colors = {bg="17130F", side="201A15", card="2A221B", line="4A3A2C", text="FAF3E9", muted="CBBAA5", faint="A08D77", accent="FFB547"}},
 }
 
 local STYLES = {
 	default     = {window = 0,    sidebar = 0,    card = 0,    stroke = 0.3,  blur = 0},
 	transparent = {window = 0.45, sidebar = 0.30, card = 0.16, stroke = 0.45, blur = 0},
-	liquidglass = {window = 0.7,  sidebar = 0.5,  card = 0.25, stroke = 0.35, blur = 0, frost = true, glassTag = "LiquidGlass", glassLevel = 2},
+	liquidglass = {window = 0.7,  sidebar = 0.5,  card = 0.25, stroke = 0.35, blur = 0, frost = true, glassTag = "LiquidGlass", glassWarp = 2},
 }
 
 M.BASE, M.THEMES, M.STYLES = BASE, THEMES, STYLES
 
--- ═══════════════════════════════════════════
--- HELPERS
--- ═══════════════════════════════════════════
-local function copy(value)
-	if type(value) ~= "table" then return value end
-	local out = {}
-	for k, v in pairs(value) do out[k] = copy(v) end
-	return out
+local function copy(v)
+	if type(v) ~= "table" then return v end
+	local o = {}
+	for k, x in pairs(v) do o[k] = copy(x) end
+	return o
 end
 
-local function merge(target, source)
-	if type(source) ~= "table" then return target end
-	for k, v in pairs(source) do
-		if type(v) == "table" and type(target[k]) == "table" and k ~= "windowSize" then
-			merge(target[k], v)
-		else
-			target[k] = copy(v)
-		end
+local function merge(t, s)
+	if type(s) ~= "table" then return t end
+	for k, v in pairs(s) do
+		if type(v) == "table" and type(t[k]) == "table" and k ~= "windowSize" then merge(t[k], v)
+		else t[k] = copy(v) end
 	end
-	return target
+	return t
 end
 
-local function toColor(value)
-	if typeof(value) == "Color3" then return value end
-	if value == nil then return nil end
-	local hex = tostring(value):gsub("%s", ""):gsub("^#", "")
-	local ok, result = pcall(Color3.fromHex, hex)
-	if ok then return result end
-	return nil
+local function toColor(v)
+	if typeof(v) == "Color3" then return v end
+	if v == nil then return nil end
+	local ok, c = pcall(Color3.fromHex, (tostring(v):gsub("%s", ""):gsub("^#", "")))
+	return ok and c or nil
 end
 
 local function buildColor3(theme)
-	local colors = {}
-	for key, value in pairs(theme.colors) do
-		colors[key] = toColor(value) or Color3.new(1, 1, 1)
-	end
-	theme.color3 = colors
+	local c = {}
+	for k, v in pairs(theme.colors) do c[k] = toColor(v) or Color3.new(1, 1, 1) end
+	theme.color3 = c
 	return theme
 end
 
@@ -121,22 +109,77 @@ M.resolveTheme, M.resolveStyle = resolveTheme, resolveStyle
 
 local function defaultParent()
 	if type(gethui) == "function" then
-		local ok, result = pcall(gethui)
-		if ok and result then return result end
+		local ok, r = pcall(gethui)
+		if ok and r then return r end
 	end
 	return Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- ═══════════════════════════════════════════
--- LIQUID GLASS · pane Transparency 0–10 (raw property)
--- ═══════════════════════════════════════════
-local glassFolder = nil
-local function ensureGlassFolder()
-	if glassFolder and glassFolder.Parent then return glassFolder end
-	glassFolder = Instance.new("Folder")
-	glassFolder.Name = "G_" .. HS:GenerateGUID(false):sub(1, 8)
-	glassFolder.Parent = workspace
-	return glassFolder
+local function viewportSize()
+	local cam = workspace.CurrentCamera
+	return cam and cam.ViewportSize or Vector2.new(1280, 720)
+end
+
+local function safeInset()
+	local ok, inset = pcall(function() return GuiService:GetGuiInset() end)
+	return ok and inset or Vector2.zero
+end
+
+local function touchDevice()
+	return UIS.TouchEnabled and not UIS.KeyboardEnabled
+end
+
+-- ═══════════════ GLASS LIFECYCLE ═══════════════
+local GLASS_MARK = "__RLibGlassFolder"
+local glassAttached = {}
+
+local function globalEnv()
+	return (getgenv and getgenv()) or _G
+end
+
+local function sweepGlass()
+	local G = globalEnv()
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child:IsA("Folder") and child:GetAttribute(GLASS_MARK) and #child:GetChildren() == 0 then
+			pcall(function() child:Destroy() end)
+		end
+	end
+	local f = G.__RLibGlassFolder
+	if typeof(f) ~= "Instance" or not f.Parent then G.__RLibGlassFolder = nil end
+end
+sweepGlass()
+
+local function glassRoot()
+	local G = globalEnv()
+	local f = G.__RLibGlassFolder
+	if typeof(f) == "Instance" and f.Parent then return f end
+	f = Instance.new("Folder")
+	f.Name = "RL_" .. HS:GenerateGUID(false):sub(1, 8)
+	f:SetAttribute(GLASS_MARK, true)
+	f.Parent = workspace
+	G.__RLibGlassFolder = f
+	return f
+end
+
+local function collectGlass()
+	local G = globalEnv()
+	local f = G.__RLibGlassFolder
+	if typeof(f) == "Instance" and f.Parent and #f:GetChildren() == 0 then
+		pcall(function() f:Destroy() end)
+		G.__RLibGlassFolder = nil
+	end
+end
+
+local function detachGlass(gui)
+	if not gui then return end
+	local rec = glassAttached[gui]
+	if rec then
+		glassAttached[gui] = nil
+		pcall(function() RunService:UnbindFromRenderStep(rec.name) end)
+		if rec.container then pcall(function() rec.container:Destroy() end) end
+	end
+	pcall(function() gui:SetAttribute("__glass", nil) end)
+	collectGlass()
 end
 
 local glassRotation = CFrame.Angles(0, math.rad(-90), 0)
@@ -185,14 +228,14 @@ local function glassAbsT(gui)
 	return math.round((1 - op) * 1000) / 1000
 end
 
-local function attachGlass(gui, levelFn)
-	if gui:GetAttribute("__glass") then return end
+local function attachGlass(gui, warpFn)
+	if glassAttached[gui] then return end
 	gui:SetAttribute("__glass", true)
 
 	local name = "Glass_" .. HS:GenerateGUID(false)
 	local container = Instance.new("Model")
 	container.Name = name
-	container.Parent = ensureGlassFolder()
+	container.Parent = glassRoot()
 
 	local hl = Instance.new("Highlight")
 	hl.FillColor, hl.OutlineTransparency, hl.FillTransparency = Color3.new(0, 0, 0), 1, 0.9
@@ -225,9 +268,10 @@ local function attachGlass(gui, levelFn)
 		local function add(rx, ry, rw, rh, rot, swap)
 			if fresh then panes[idx] = {Part = pane()} end
 			local d = panes[idx]
+			if not d then return end
 			d.RelX, d.RelY, d.RelW, d.RelH = rx, ry, rw, rh
 			d.Rot, d.Swap = rot or CFrame.new(), swap == true
-			idx = idx + 1
+			idx += 1
 		end
 		if radius <= 0 then
 			add(0, 0, 1, 1)
@@ -252,15 +296,15 @@ local function attachGlass(gui, levelFn)
 	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
 		local camera = workspace.CurrentCamera
 		if not camera then return end
-		if gui:GetAttribute("__glassOff") then container.Parent = nil; return end
+		if not gui.Parent then detachGlass(gui); return end
 		if gui.AbsoluteSize ~= lastSize or glassCorner(gui) ~= lastRadius then rebuild() end
 		if not glassVisible(gui) then container.Parent = nil; return end
 		local rect = glassBounds(gui)
 		local vs = Vector2.new(rect.Width, rect.Height)
 		if vs.X <= 0 or vs.Y <= 0 then container.Parent = nil; return end
-		container.Parent = ensureGlassFolder()
+		container.Parent = glassRoot()
 
-		local inset = GuiService:GetGuiInset()
+		local inset = safeInset()
 		local csp = rect.Min + vs / 2 + inset
 		local renderCF = camera:GetRenderCFrame()
 		local function plane(px, py)
@@ -274,10 +318,8 @@ local function attachGlass(gui, levelFn)
 		local ww, wh = (rgt - lft).Magnitude, (top - bot).Magnitude
 		local guiRot = CFrame.Angles(0, 0, math.rad(-gui.AbsoluteRotation))
 		local at = glassAbsT(gui)
-
-		-- raw property 0–10 · 2 = refraksi bergelombang terlihat
-		local level = math.clamp((levelFn and levelFn() or 2), 0, 10)
-		local paneT = math.max(0, level - at)
+		local warp = math.clamp((warpFn and warpFn() or 2), 0, 10)
+		local paneT = math.max(0, warp - at)
 		hl.FillTransparency = math.clamp(0.9 + 0.1 * at, 0, 1)
 
 		for _, d in ipairs(panes) do
@@ -294,22 +336,21 @@ local function attachGlass(gui, levelFn)
 		end
 	end)
 
+	glassAttached[gui] = {name = name, container = container}
 	gui.AncestryChanged:Connect(function(_, parent)
-		if not parent then
-			container:Destroy()
-			RunService:UnbindFromRenderStep(name)
-		end
+		if not parent then detachGlass(gui) end
 	end)
 end
 
--- ═══════════════════════════════════════════
--- INSTANCE REGISTRY
--- ═══════════════════════════════════════════
+function M.cleanupGlass()
+	for gui in pairs(glassAttached) do detachGlass(gui) end
+	sweepGlass()
+end
+
 function M.applyToAll(fn)
 	for i = #M.instances, 1, -1 do
 		local inst = M.instances[i]
-		if not inst.alive then
-			table.remove(M.instances, i)
+		if not inst.alive then table.remove(M.instances, i)
 		else
 			local ok, err = pcall(fn, inst)
 			if not ok then warn("[RLibrary] applyToAll: " .. tostring(err)) end
@@ -317,9 +358,7 @@ function M.applyToAll(fn)
 	end
 end
 
--- ═══════════════════════════════════════════
--- WINDOW
--- ═══════════════════════════════════════════
+-- ═══════════════ WINDOW ═══════════════
 function M.new(config)
 	config = config or {}
 
@@ -329,19 +368,27 @@ function M.new(config)
 		handles = {}, flags = {}, alive = true,
 		blurEnabled = config.blur ~= false,
 		motion = config.motion ~= false,
-		glassLevel = math.clamp(tonumber(config.glassLevel) or 2, 0, 10),
+		glassWarp = math.clamp(tonumber(config.glassWarp) or 2, 0, 10),
+		compactMode = config.compact,
 		save = config.save == true,
 		file = config.file or "rlibrary-state.json",
 		themes = {},
 		overrides = type(config.overrides) == "table" and copy(config.overrides) or {},
+		styleOverrides = {},
 		userScale = math.clamp(tonumber(config.scale) or 1, 0.3, 2),
 		toggleKey = config.toggleKey or "RightShift",
 		onSettings = config.onSettings,
 	}
 
-	self.style = resolveStyle(config.style)
-	if tonumber(self.style.glassLevel) and config.glassLevel == nil then
-		self.glassLevel = math.clamp(tonumber(self.style.glassLevel), 0, 10)
+	self.styleSource = config.style or "default"
+	local function resolveStyleNow()
+		local s = resolveStyle(self.styleSource)
+		if next(self.styleOverrides) ~= nil then merge(s, self.styleOverrides) end
+		return s
+	end
+	self.style = resolveStyleNow()
+	if tonumber(self.style.glassWarp) and config.glassWarp == nil then
+		self.glassWarp = math.clamp(tonumber(self.style.glassWarp), 0, 10)
 	end
 
 	for name, def in pairs(THEMES) do self.themes[name] = copy(def) end
@@ -365,7 +412,8 @@ function M.new(config)
 	end
 
 	local minimized, normalSize = false, nil
-	local layout
+	local layout, keepInside, applyVisuals, scheduleApply
+	local compact = false
 
 	local function connect(signal, fn)
 		self.connections[#self.connections + 1] = signal:Connect(fn)
@@ -395,7 +443,7 @@ function M.new(config)
 
 	local function make(class, props, parent)
 		local item = Instance.new(class)
-		for key, value in pairs(props or {}) do item[key] = value end
+		for k, v in pairs(props or {}) do item[k] = v end
 		item.Parent = parent
 		return item
 	end
@@ -414,7 +462,9 @@ function M.new(config)
 			Font = bold and theme.boldFont or theme.font,
 			TextColor3 = theme.color3[colorKey or "text"],
 			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
 			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextStrokeTransparency = 1,
 			Size = size, Position = position,
 		}, parent)
 		self.labels[#self.labels + 1] = {item = item, color = colorKey or "text", bold = bold == true}
@@ -481,6 +531,12 @@ function M.new(config)
 			if not quiet then run(handle.callback, value); save() end
 			return true
 		end
+		handle.setVisible = function(v)
+			handle.visible = v ~= false
+			if handle.root then handle.root.Visible = handle.visible end
+			if handle.page then task.defer(function() self:_clampPage(handle.page) end) end
+			return handle.visible
+		end
 		self.handles[handle.flag] = handle
 		self.handles[handle.label] = handle
 		self.flags[handle.flag] = handle.value
@@ -489,38 +545,29 @@ function M.new(config)
 		return handle
 	end
 
+	function self:_clampPage(page)
+		if not page or not page.Parent then return end
+		local maxY = math.max(0, page.AbsoluteCanvasSize.Y - page.AbsoluteWindowSize.Y)
+		local p = page.CanvasPosition
+		if p.Y > maxY then page.CanvasPosition = Vector2.new(p.X, maxY) end
+	end
+
 	function self:set(flag, value)
-		local handle = self.handles[flag]
-		return handle ~= nil and handle.set(value) or false
+		local h = self.handles[flag]
+		return h ~= nil and h.set(value) or false
 	end
 
 	function self:get(flag)
-		local handle = self.handles[flag]
-		return handle and handle.value or nil
-	end
-
-	function self:toast(title, message)
-		local camera = workspace.CurrentCamera
-		local w = math.min(280, (camera and camera.ViewportSize.X or 600) - 24)
-		local box = make("Frame", {
-			Position = UDim2.new(1, -w - 12, 1, -100), Size = UDim2.fromOffset(w, 74),
-			BackgroundColor3 = theme.color3.card, BorderSizePixel = 0, ZIndex = 30,
-		}, self.gui)
-		corner(box, theme.buttonRadius + 2, "btn", 2)
-		tint(box, "BackgroundColor3", "card", "card")
-		label(box, tostring(title), UDim2.new(1, -24, 0, 16), UDim2.fromOffset(12, 9), 12, "text", true)
-		label(box, tostring(message or ""), UDim2.new(1, -24, 0, 14), UDim2.fromOffset(12, 32), 10, "muted")
-		tween(box, TweenInfo.new(0.16), {Position = UDim2.new(1, -w - 12, 1, -88)})
-		task.delay(3.5, function() if box.Parent then box:Destroy() end end)
-		return box
+		local h = self.handles[flag]
+		return h and h.value or nil
 	end
 
 	-- ═══════════════ GUI ═══════════════
 	local parent = config.parent or defaultParent()
 	local guiName = config.guiName or "__rlibrary"
 	if config.replace ~= false then
-		local previous = parent:FindFirstChild(guiName)
-		if previous then previous:Destroy() end
+		local prev = parent:FindFirstChild(guiName)
+		if prev then prev:Destroy() end
 	end
 
 	self.gui = make("ScreenGui", {
@@ -532,9 +579,9 @@ function M.new(config)
 		Name = "Window", Size = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2]),
 		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = theme.color3.bg, BackgroundTransparency = style.window,
-		BorderSizePixel = 0, Active = true,
+		BorderSizePixel = 0, Active = true, ZIndex = 2,
 	}, self.gui)
-	self.winCorner = corner(self.win, theme.radius, "win")
+	corner(self.win, theme.radius, "win")
 	self.stroke = make("UIStroke", {
 		Color = theme.color3.line, Thickness = theme.strokeWidth or 1, Transparency = style.stroke,
 	}, self.win)
@@ -543,74 +590,122 @@ function M.new(config)
 	self.bar = make("Frame", {
 		Name = "TitleBar", Size = UDim2.new(1, 0, 0, theme.titleHeight),
 		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
-		BorderSizePixel = 0, Active = true,
+		BorderSizePixel = 0, Active = true, ZIndex = 4,
 	}, self.win)
-	self.barCorner = corner(self.bar, theme.radius, "win")
+	corner(self.bar, theme.radius, "win")
 	self.barMask = make("Frame", {
 		Size = UDim2.new(1, 0, 0, theme.radius), Position = UDim2.new(0, 0, 1, -theme.radius),
-		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar, BorderSizePixel = 0,
+		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
+		BorderSizePixel = 0, ZIndex = 4,
 	}, self.bar)
 
 	self.title = label(self.bar, config.title or config.name or M.name,
-		UDim2.new(1, -160, 0, 20), UDim2.fromOffset(16, 8), theme.typography.title, "text", true)
+		UDim2.new(1, -168, 0, 20), UDim2.fromOffset(16, 7), theme.typography.title, "text", true)
 	self.subtitle = label(self.bar, config.subtitle or "universal · minimal · fast",
-		UDim2.new(1, -160, 0, 14), UDim2.fromOffset(16, 27), theme.typography.subtitle, "faint")
+		UDim2.new(1, -168, 0, 14), UDim2.fromOffset(16, 26), theme.typography.subtitle, "faint")
 
 	local function barButton(text, offset)
-		local button = make("TextButton", {
-			Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, offset, 0, 10),
+		local b = make("TextButton", {
+			Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, offset, 0, 9),
 			BackgroundColor3 = theme.color3.card, BackgroundTransparency = style.card,
 			BorderSizePixel = 0, Text = text, TextSize = 16, Font = theme.font,
-			TextColor3 = theme.color3.muted, AutoButtonColor = true,
+			TextColor3 = theme.color3.muted, AutoButtonColor = true, ZIndex = 5,
 		}, self.bar)
-		corner(button, theme.buttonRadius, "btn")
-		return button
+		corner(b, theme.buttonRadius, "btn")
+		return b
 	end
 
 	self.settingsButton = nil
 	if config.showSettings ~= false then
-		self.settingsButton = barButton(config.settingsGlyph or "⚙", -110)
+		self.settingsButton = barButton(config.settingsGlyph or "⚙", -114)
 	end
-	self.minimizeButton = barButton("−", -76)
+	self.minimizeButton = barButton("−", -78)
 	self.closeButton = barButton("×", -42)
 
 	self.body = make("Frame", {
 		Name = "Body", Size = UDim2.new(1, 0, 1, -theme.titleHeight),
-		Position = UDim2.fromOffset(0, theme.titleHeight), BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, theme.titleHeight),
+		BackgroundTransparency = 1, ZIndex = 3,
 	}, self.win)
+
+	self.backdrop = make("Frame", {
+		Name = "Readability", Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = theme.color3.bg, BackgroundTransparency = 0,
+		BorderSizePixel = 0, ZIndex = 1,
+	}, self.body)
+	corner(self.backdrop, theme.radius, "win")
 
 	self.side = make("Frame", {
 		Name = "Sidebar", Size = UDim2.new(0, theme.sidebarWidth, 1, 0),
-		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar, BorderSizePixel = 0,
+		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
+		BorderSizePixel = 0, ZIndex = 2,
 	}, self.body)
 	self.sideMask = make("Frame", {
 		Size = UDim2.new(1, 0, 0, theme.radius), Position = UDim2.new(0, 0, 1, -theme.radius),
-		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar, BorderSizePixel = 0,
+		BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
+		BorderSizePixel = 0, ZIndex = 2,
 	}, self.side)
 
 	self.nav = make("ScrollingFrame", {
 		Name = "Nav", Size = UDim2.new(1, -16, 1, -40), Position = UDim2.fromOffset(8, 12),
 		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ZIndex = 3,
 	}, self.side)
-	self.navLayout = make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, self.nav)
+	make("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, self.nav)
 
 	self.version = label(self.side, config.versionText or (M.version .. " · " .. M.name),
 		UDim2.new(1, -16, 0, 14), UDim2.new(0, 8, 1, -22), theme.typography.caption, "faint")
 
+	self.tabBar = make("ScrollingFrame", {
+		Name = "TabBar", Size = UDim2.new(1, -16, 0, theme.tabBarHeight),
+		Position = UDim2.fromOffset(8, 4), BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.X,
+		AutomaticCanvasSize = Enum.AutomaticSize.X, CanvasSize = UDim2.new(),
+		Visible = false, ZIndex = 3,
+	}, self.body)
+	make("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center,
+	}, self.tabBar)
+
 	self.content = make("Frame", {
 		Name = "Content", Size = UDim2.new(1, -theme.sidebarWidth, 1, 0),
-		Position = UDim2.fromOffset(theme.sidebarWidth, 0), BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(theme.sidebarWidth, 0), BackgroundTransparency = 1, ZIndex = 3,
 	}, self.body)
+
+	self.grip = make("TextButton", {
+		Name = "Grip", Size = UDim2.new(1, 0, 0, 14), Position = UDim2.new(0, 0, 1, -14),
+		BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 8,
+	}, self.win)
+	self.gripPill = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 1),
+		Size = UDim2.fromOffset(46, 3), BackgroundColor3 = theme.color3.faint,
+		BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 9,
+	}, self.grip)
+	corner(self.gripPill, 2)
+
+	self.pill = make("TextButton", {
+		Name = "Pill", Size = UDim2.fromOffset(48, 48),
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -14, 1, -14),
+		BackgroundColor3 = theme.color3.card, BackgroundTransparency = 0.05,
+		Text = config.pillGlyph or "☰", TextSize = 20, Font = theme.boldFont,
+		TextColor3 = theme.color3.accent, BorderSizePixel = 0, Visible = false,
+		AutoButtonColor = true, ZIndex = 20,
+	}, self.gui)
+	corner(self.pill, 24)
+	make("UIStroke", {Color = theme.color3.accent, Thickness = 1, Transparency = 0.5}, self.pill)
+
+	local function readability()
+		return math.clamp((style.window or 0) * 0.45, 0, 0.62)
+	end
 
 	local function updateBlur()
 		if self.blur then self.blur:Destroy(); self.blur = nil end
 		if self.style.glassTag then
-			self.win:SetAttribute("__glassOff", false)
-			attachGlass(self.win, function() return self.glassLevel or 2 end)
+			attachGlass(self.win, function() return self.glassWarp or 2 end)
 			return
 		end
-		self.win:SetAttribute("__glassOff", true)
+		detachGlass(self.win)
 		if self.blurEnabled and (self.style.blur or 0) > 0 then
 			self.blur = make("BlurEffect", {
 				Name = "__RBlur", Size = self.style.blur, Enabled = self.win.Visible,
@@ -624,8 +719,8 @@ function M.new(config)
 			local s = make("Frame", {
 				Name = "__RSheen", Size = UDim2.fromScale(1, 1),
 				BackgroundColor3 = self.style.frost and Color3.new(0, 0, 0) or Color3.new(1, 1, 1),
-				BackgroundTransparency = self.style.frost and 0.88 or 0,
-				BorderSizePixel = 0, ZIndex = 50,
+				BackgroundTransparency = self.style.frost and 0.86 or 0,
+				BorderSizePixel = 0, ZIndex = 7,
 			}, self.win)
 			corner(s, theme.radius, "win")
 			if not self.style.frost then
@@ -646,15 +741,56 @@ function M.new(config)
 		local s = self.style
 		return table.concat({
 			tostring(s.window), tostring(s.sidebar), tostring(s.card), tostring(s.stroke),
-			tostring(s.blur), tostring(s.frost), tostring(s.glassTag), tostring(s.sheen), tostring(self.blurEnabled),
+			tostring(s.blur), tostring(s.frost), tostring(s.glassTag), tostring(s.sheen),
+			tostring(self.blurEnabled),
 		}, "|")
 	end
 
-	updateBlur()
-	updateSheen()
+	updateBlur(); updateSheen()
 	self._styleSig = styleSig()
 
-	-- ═══════════════ TAB + ELEMENTS ═══════════════
+	-- ═══════════════ POPUPS ═══════════════
+	local function closePopup()
+		if self.popup then self.popup:Destroy(); self.popup = nil end
+		if self.popupScrim then self.popupScrim:Destroy(); self.popupScrim = nil end
+		self.popupOwner = nil
+	end
+	self.closePopup = closePopup
+
+	local function popupSlot(width, height, anchorItem, owner)
+		closePopup()
+		local s = self.scale.Scale
+		local winW = self.win.AbsoluteSize.X / s
+		local winH = self.win.AbsoluteSize.Y / s
+		local px = (anchorItem.AbsolutePosition.X - self.win.AbsolutePosition.X) / s
+		local py = (anchorItem.AbsolutePosition.Y - self.win.AbsolutePosition.Y + anchorItem.AbsoluteSize.Y) / s + 4
+		px = math.clamp(px, 8, math.max(8, winW - width - 8))
+		py = math.clamp(py, 8, math.max(8, winH - height - 8))
+
+		self.popupScrim = make("TextButton", {
+			Name = "PopupScrim", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			Text = "", AutoButtonColor = false, ZIndex = 18,
+		}, self.win)
+		self.popupScrim.Activated:Connect(closePopup)
+
+		local popup = make("Frame", {
+			Name = "Popup", Position = UDim2.fromOffset(px, py),
+			Size = UDim2.fromOffset(width, height),
+			BackgroundColor3 = theme.color3.card, BackgroundTransparency = math.min(style.card, 0.1),
+			BorderSizePixel = 0, ZIndex = 19,
+		}, self.win)
+		corner(popup, theme.buttonRadius, "btn")
+		make("UIStroke", {Color = theme.color3.line, Thickness = 1, Transparency = 0.25}, popup)
+		self.popup = popup
+		self.popupOwner = owner
+		return popup
+	end
+
+	connect(UIS.InputBegan, function(input)
+		if input.KeyCode == Enum.KeyCode.Escape and self.popup then closePopup() end
+	end)
+
+	-- ═══════════════ TABS ═══════════════
 	function self:tab(name)
 		assert(type(name) == "string" and name ~= "", "Tab name must be a non-empty string")
 		assert(not self.tabMap[name], "Duplicate tab: " .. name)
@@ -662,16 +798,17 @@ function M.new(config)
 		local page = make("ScrollingFrame", {
 			Name = name, Size = UDim2.fromScale(1, 1), Visible = false,
 			BackgroundTransparency = 1, BorderSizePixel = 0,
-			ScrollBarThickness = 3, ScrollBarImageColor3 = theme.color3.accent,
+			ScrollBarThickness = 4, ScrollBarImageColor3 = theme.color3.accent,
+			ScrollBarImageTransparency = 0.25,
 			AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
 		}, self.content)
 		local pad = make("UIPadding", {
-			PaddingTop = UDim.new(0, theme.padding), PaddingBottom = UDim.new(0, theme.padding),
+			PaddingTop = UDim.new(0, theme.padding), PaddingBottom = UDim.new(0, theme.padding + 10),
 			PaddingLeft = UDim.new(0, theme.padding), PaddingRight = UDim.new(0, theme.padding),
 		}, page)
 		local lay = make("UIListLayout", {Padding = UDim.new(0, theme.spacing), SortOrder = Enum.SortOrder.LayoutOrder}, page)
 
-		local button = make("TextButton", {
+		local navBtn = make("TextButton", {
 			Name = name, Size = UDim2.new(1, 0, 0, theme.navHeight),
 			BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
 			BorderSizePixel = 0, Text = name, TextSize = theme.typography.body,
@@ -679,13 +816,23 @@ function M.new(config)
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 			AutoButtonColor = true, LayoutOrder = #self.tabs + 1,
 		}, self.nav)
-		make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, button)
-		corner(button, theme.buttonRadius, "btn")
+		make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, navBtn)
+		corner(navBtn, theme.buttonRadius, "btn")
 
-		local tab = {name = name, page = page, nav = button, pad = pad, layout = lay}
+		local tabBtn = make("TextButton", {
+			Name = name, Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X,
+			BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
+			BorderSizePixel = 0, Text = name, TextSize = theme.typography.body,
+			Font = theme.font, TextColor3 = theme.color3.muted,
+			AutoButtonColor = true, LayoutOrder = #self.tabs + 1,
+		}, self.tabBar)
+		make("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14)}, tabBtn)
+		corner(tabBtn, theme.buttonRadius, "btn")
+
+		local tab = {name = name, page = page, nav = navBtn, tabBtn = tabBtn, pad = pad, layout = lay}
 
 		tab.section = function(_, text)
-			return label(page, text, UDim2.new(1, 0, 0, 20), UDim2.new(), 13, "text", true)
+			return label(page, text, UDim2.new(1, 0, 0, 22), UDim2.new(), 13, "text", true)
 		end
 		tab.label = function(_, text)
 			return label(page, text, UDim2.new(1, 0, 0, 18), UDim2.new(), theme.typography.body, "muted")
@@ -698,52 +845,68 @@ function M.new(config)
 			return card
 		end
 
-		tab.toggle = function(_, text, value, callback)
-			local card = row(40)
-			label(card, text, UDim2.new(1, -56, 0, 16), UDim2.fromOffset(12, 12), theme.typography.body, "text")
+		local function head(card, text, desc, rightPad)
+			label(card, text, UDim2.new(1, -(rightPad or 24), 0, 16),
+				UDim2.fromOffset(12, desc and 9 or 12), theme.typography.body, "text")
+			if desc then
+				local d = label(card, desc, UDim2.new(1, -(rightPad or 24), 0, 14),
+					UDim2.fromOffset(12, 27), theme.typography.desc, "faint")
+				d.TextTruncate = Enum.TextTruncate.AtEnd
+			end
+		end
+
+		tab.toggle = function(_, text, value, callback, desc)
+			local card = row(desc and 52 or 40)
+			head(card, text, desc, 70)
 			local track = make("TextButton", {
-				Size = UDim2.fromOffset(34, 18), Position = UDim2.new(1, -46, 0, 11),
+				Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -50, 0, desc and 16 or 10),
 				BorderSizePixel = 0, Text = "", AutoButtonColor = false,
 			}, card)
-			corner(track, 9)
+			corner(track, 10)
 			local knob = make("Frame", {
-				Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(3, 2), BorderSizePixel = 0,
+				Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(3, 2), BorderSizePixel = 0,
 			}, track)
-			corner(knob, 7)
-			local handle = {label = text, kind = "toggle", value = value == true, callback = callback}
+			corner(knob, 8)
+			local handle = {label = text, kind = "toggle", value = value == true, callback = callback, root = card, page = page}
 			handle.apply = function(on)
 				track.BackgroundColor3 = on and theme.color3.accent or theme.color3.line
-				track.BackgroundTransparency = style.card
+				track.BackgroundTransparency = math.min(style.card, 0.15)
 				knob.BackgroundColor3 = on and theme.color3.bg or theme.color3.muted
-				if self.motion then
-					tween(knob, TweenInfo.new(0.12), {Position = UDim2.fromOffset(on and 17 or 3, 2)})
-				else
-					knob.Position = UDim2.fromOffset(on and 17 or 3, 2)
-				end
+				local target = UDim2.fromOffset(on and 19 or 3, 2)
+				if self.motion then tween(knob, TweenInfo.new(0.12), {Position = target})
+				else knob.Position = target end
 			end
 			register(handle)
 			connect(track.Activated, function() handle.set(not handle.value) end)
 			return handle
 		end
 
-		tab.slider = function(_, text, min, max, value, callback)
+		tab.slider = function(_, text, min, max, value, callback, desc)
 			min, max = tonumber(min) or 0, tonumber(max) or 100
 			if max <= min then max = min + 1 end
-			local card = row(50)
-			label(card, text, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(12, 8), theme.typography.body, "text")
-			local display = label(card, "", UDim2.fromOffset(48, 16), UDim2.new(1, -60, 0, 8), theme.typography.body, "accent", true)
+			local card = row(desc and 66 or 50)
+			label(card, text, UDim2.new(1, -70, 0, 16), UDim2.fromOffset(12, 8), theme.typography.body, "text")
+			local display = label(card, "", UDim2.fromOffset(56, 16), UDim2.new(1, -68, 0, 8), theme.typography.body, "accent", true)
 			display.TextXAlignment = Enum.TextXAlignment.Right
-			local track = make("TextButton", {
-				Size = UDim2.new(1, -24, 0, 5), Position = UDim2.fromOffset(12, 32),
-				BorderSizePixel = 0, Text = "", AutoButtonColor = false,
+			if desc then
+				label(card, desc, UDim2.new(1, -24, 0, 14), UDim2.fromOffset(12, 26), theme.typography.desc, "faint")
+			end
+			local trackY = desc and 48 or 32
+			local track = make("Frame", {
+				Size = UDim2.new(1, -24, 0, 6), Position = UDim2.fromOffset(12, trackY),
+				BorderSizePixel = 0,
 			}, card)
 			corner(track, 3)
 			tint(track, "BackgroundColor3", "line", "card")
 			local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BorderSizePixel = 0}, track)
 			corner(fill, 3)
 			tint(fill, "BackgroundColor3", "accent")
+			local hit = make("TextButton", {
+				Size = UDim2.new(1, -12, 0, 26), Position = UDim2.fromOffset(6, trackY - 10),
+				BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+			}, card)
 			local handle = {label = text, kind = "slider", min = min, max = max,
-				value = math.clamp(tonumber(value) or min, min, max), callback = callback}
+				value = math.clamp(tonumber(value) or min, min, max), callback = callback, root = card, page = page}
 			handle.apply = function(v)
 				display.Text = tostring(math.floor(v * 100 + 0.5) / 100)
 				fill.Size = UDim2.fromScale((v - min) / (max - min), 1)
@@ -753,7 +916,7 @@ function M.new(config)
 				local p = math.clamp((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
 				handle.set(min + (max - min) * p)
 			end
-			connect(track.InputBegan, function(input)
+			connect(hit.InputBegan, function(input)
 				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 					update(input.Position.X)
 					drag(input, function(i) update(i.Position.X) end)
@@ -763,68 +926,79 @@ function M.new(config)
 		end
 
 		tab.button = function(_, text, callback)
-			local button = make("TextButton", {
-				Size = UDim2.new(1, 0, 0, 34), Text = text, TextSize = theme.typography.body,
+			local b = make("TextButton", {
+				Size = UDim2.new(1, 0, 0, 36), Text = text, TextSize = theme.typography.body,
 				Font = theme.font, BorderSizePixel = 0, AutoButtonColor = true,
 			}, page)
-			corner(button, theme.buttonRadius + 2, "btn", 2)
-			tint(button, "BackgroundColor3", "card", "card")
-			self.labels[#self.labels + 1] = {item = button, color = "text", bold = false}
-			connect(button.Activated, function() run(callback) end)
-			return button
+			corner(b, theme.buttonRadius + 2, "btn", 2)
+			tint(b, "BackgroundColor3", "card", "card")
+			self.labels[#self.labels + 1] = {item = b, color = "text", bold = false}
+			connect(b.Activated, function() run(callback) end)
+			return b
 		end
 
-		tab.dropdown = function(_, text, choices, value, callback)
+		tab.dropdown = function(_, text, choices, value, callback, desc)
 			if type(choices) ~= "table" or #choices == 0 then error("Dropdown needs a non-empty array", 2) end
-			local card = row(50)
-			label(card, text, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(12, 6), theme.typography.body, "text")
-			local handle = {label = text, kind = "dropdown", choices = choices, value = value or choices[1], callback = callback}
+			local card = row(desc and 56 or 50)
+			local handle = {label = text, kind = "dropdown", choices = choices,
+				value = value or choices[1], callback = callback, root = card, page = page}
 			if not table.find(handle.choices, handle.value) then handle.value = handle.choices[1] end
 
-			local pick = make("TextButton", {
-				Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 24),
-				BorderSizePixel = 0, Text = tostring(handle.value), TextSize = theme.typography.body,
-				Font = theme.font, TextColor3 = theme.color3.text, TextXAlignment = Enum.TextXAlignment.Left,
-				TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = true,
-			}, card)
+			local pick
+			if desc then
+				head(card, text, desc, 176)
+				pick = make("TextButton", {
+					Size = UDim2.fromOffset(150, 30), Position = UDim2.new(1, -162, 0, 13),
+					BorderSizePixel = 0, Text = tostring(handle.value), TextSize = theme.typography.body,
+					Font = theme.font, TextColor3 = theme.color3.text,
+					TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = true,
+				}, card)
+			else
+				label(card, text, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(12, 6), theme.typography.body, "text")
+				pick = make("TextButton", {
+					Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, 24),
+					BorderSizePixel = 0, Text = tostring(handle.value), TextSize = theme.typography.body,
+					Font = theme.font, TextColor3 = theme.color3.text, TextXAlignment = Enum.TextXAlignment.Left,
+					TextTruncate = Enum.TextTruncate.AtEnd, AutoButtonColor = true,
+				}, card)
+				make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, pick)
+			end
 			corner(pick, theme.buttonRadius, "btn")
 			tint(pick, "BackgroundColor3", "side", "sidebar")
-			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, pick)
 			self.labels[#self.labels + 1] = {item = pick, color = "text", bold = false}
 
-			local function closePopup()
-				if self.popup then self.popup:Destroy(); self.popup = nil end
-			end
-
 			local function openPopup()
-				closePopup()
-				local s = self.scale.Scale
-				local px = (pick.AbsolutePosition.X - self.win.AbsolutePosition.X) / s
-				local py = (pick.AbsolutePosition.Y - self.win.AbsolutePosition.Y + pick.AbsoluteSize.Y) / s + 4
+				if self.popupOwner == pick then closePopup(); return end
 				local list = handle.choices
-				local popup = make("ScrollingFrame", {
-					Position = UDim2.fromOffset(px, py),
-					Size = UDim2.fromOffset(pick.AbsoluteSize.X / s, math.min(26 * #list + 6, 168)),
-					BackgroundColor3 = theme.color3.card, BackgroundTransparency = style.card,
-					BorderSizePixel = 0, ScrollBarThickness = 2, ZIndex = 20,
+				local rowH = compact and 32 or 28
+				local width = math.max(150, pick.AbsoluteSize.X / self.scale.Scale)
+				local height = math.min(rowH * #list + 8, 190)
+				local popup = popupSlot(width, height, pick, pick)
+				popup:Destroy()
+				popup = make("ScrollingFrame", {
+					Name = "Popup", Position = self.popup and self.popup.Position or UDim2.new(),
+					Size = UDim2.fromOffset(width, height),
+					BackgroundColor3 = theme.color3.card, BackgroundTransparency = math.min(style.card, 0.08),
+					BorderSizePixel = 0, ScrollBarThickness = 3, ZIndex = 19,
 					AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
 				}, self.win)
+				self.popup = popup
 				corner(popup, theme.buttonRadius, "btn")
-				tint(popup, "BackgroundColor3", "card", "card")
+				make("UIStroke", {Color = theme.color3.line, Thickness = 1, Transparency = 0.25}, popup)
+				make("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4)}, popup)
 				make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, popup)
 				for index, choice in ipairs(list) do
 					local option = make("TextButton", {
-						Size = UDim2.new(1, -4, 0, 24), LayoutOrder = index, ZIndex = 21,
+						Size = UDim2.new(1, -8, 0, rowH), LayoutOrder = index,
 						Text = tostring(choice), TextSize = theme.typography.body, Font = theme.font,
-						TextColor3 = choice == handle.value and theme.color3.accent or theme.color3.muted,
+						TextColor3 = choice == handle.value and theme.color3.accent or theme.color3.text,
 						BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = true,
 						TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 					}, popup)
-					make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, option)
+					make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, option)
 					corner(option, math.max(0, theme.buttonRadius - 2), "btn", -2)
 					connect(option.Activated, function() handle.set(choice); closePopup() end)
 				end
-				self.popup = popup
 			end
 
 			handle.apply = function(v) pick.Text = tostring(v) end
@@ -839,11 +1013,14 @@ function M.new(config)
 			return handle
 		end
 
-		tab.input = function(_, text, placeholder, callback)
-			local card = row(48)
+		tab.input = function(_, text, placeholder, callback, desc)
+			local card = row(desc and 66 or 48)
 			label(card, text, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(12, 6), theme.typography.body, "text")
+			if desc then
+				label(card, desc, UDim2.new(1, -24, 0, 14), UDim2.fromOffset(12, 24), theme.typography.desc, "faint")
+			end
 			local field = make("TextBox", {
-				Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 24),
+				Size = UDim2.new(1, -24, 0, 26), Position = UDim2.fromOffset(12, desc and 42 or 24),
 				PlaceholderText = placeholder or "", Text = "", TextSize = theme.typography.body,
 				Font = theme.font, TextColor3 = theme.color3.text, PlaceholderColor3 = theme.color3.faint,
 				ClearTextOnFocus = false, BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left,
@@ -852,29 +1029,30 @@ function M.new(config)
 			tint(field, "BackgroundColor3", "side", "sidebar")
 			make("UIPadding", {PaddingLeft = UDim.new(0, 8)}, field)
 			self.labels[#self.labels + 1] = {item = field, color = "text", bold = false}
-			local handle = {label = text, kind = "input", value = "", callback = callback}
+			local handle = {label = text, kind = "input", value = "", callback = callback, root = card, page = page}
 			handle.apply = function(v) field.Text = tostring(v) end
 			register(handle)
 			connect(field.FocusLost, function() handle.set(field.Text) end)
 			return handle
 		end
 
-		tab.keybind = function(_, text, value, callback)
-			local card = row(40)
-			label(card, text, UDim2.new(1, -92, 0, 16), UDim2.fromOffset(12, 12), theme.typography.body, "text")
+		tab.keybind = function(_, text, value, callback, desc)
+			local card = row(desc and 52 or 40)
+			head(card, text, desc, 110)
 			local capture = false
 			local box = make("TextButton", {
-				Size = UDim2.fromOffset(86, 22), Position = UDim2.new(1, -98, 0, 9),
-				BorderSizePixel = 0, Text = "...", TextSize = 9, Font = theme.font,
+				Size = UDim2.fromOffset(94, 26), Position = UDim2.new(1, -106, 0, desc and 13 or 7),
+				BorderSizePixel = 0, Text = "...", TextSize = 10, Font = theme.font,
 				TextColor3 = theme.color3.muted, AutoButtonColor = true,
 			}, card)
 			corner(box, theme.buttonRadius, "btn")
 			tint(box, "BackgroundColor3", "side", "sidebar")
 			self.labels[#self.labels + 1] = {item = box, color = "muted", bold = false}
-			local handle = {label = text, kind = "keybind", value = type(value) == "string" and value or "None", callback = callback}
+			local handle = {label = text, kind = "keybind", value = type(value) == "string" and value or "None",
+				callback = callback, root = card, page = page}
 			handle.apply = function(v) if not capture then box.Text = tostring(v) end end
 			register(handle)
-			connect(box.Activated, function() capture = true; box.Text = "..." end)
+			connect(box.Activated, function() capture = true; box.Text = "press a key…" end)
 			connect(UIS.InputBegan, function(input, processed)
 				if not capture then return end
 				if input.KeyCode == Enum.KeyCode.Escape then
@@ -882,8 +1060,8 @@ function M.new(config)
 				end
 				if processed then return end
 				if input.UserInputType == Enum.UserInputType.Keyboard then
-					local name = input.KeyCode.Name
-					if name ~= "Unknown" then capture = false; handle.set(name) end
+					local n = input.KeyCode.Name
+					if n ~= "Unknown" then capture = false; handle.set(n) end
 				elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 					capture = false; handle.set("MouseButton1")
 				end
@@ -902,15 +1080,12 @@ function M.new(config)
 			label(card, text, UDim2.new(1, -52, 0, 16), UDim2.fromOffset(12, 4), theme.typography.body, "text")
 			local pct = label(card, "0%", UDim2.fromOffset(40, 16), UDim2.new(1, -52, 0, 4), theme.typography.body, "accent", true)
 			pct.TextXAlignment = Enum.TextXAlignment.Right
-			local track = make("Frame", {
-				Size = UDim2.new(1, -24, 0, 6), Position = UDim2.fromOffset(12, 26), BorderSizePixel = 0,
-			}, card)
-			corner(track, 3)
-			tint(track, "BackgroundColor3", "line")
+			local track = make("Frame", {Size = UDim2.new(1, -24, 0, 6), Position = UDim2.fromOffset(12, 26), BorderSizePixel = 0}, card)
+			corner(track, 3); tint(track, "BackgroundColor3", "line")
 			local fill = make("Frame", {Size = UDim2.fromScale(0, 1), BorderSizePixel = 0}, track)
-			corner(fill, 3)
-			tint(fill, "BackgroundColor3", "accent")
-			local handle = {label = text, kind = "progress", min = 0, max = 1, value = math.clamp(tonumber(value) or 0, 0, 1)}
+			corner(fill, 3); tint(fill, "BackgroundColor3", "accent")
+			local handle = {label = text, kind = "progress", min = 0, max = 1,
+				value = math.clamp(tonumber(value) or 0, 0, 1), root = card, page = page}
 			handle.apply = function(v)
 				fill.Size = UDim2.fromScale(v, 1)
 				pct.Text = tostring(math.floor(v * 100 + 0.5)) .. "%"
@@ -925,34 +1100,29 @@ function M.new(config)
 			local val = label(card, "", UDim2.fromOffset(84, 18), UDim2.new(1, -96, 0, 8), theme.typography.body, "accent", true)
 			val.TextXAlignment = Enum.TextXAlignment.Right
 			val.TextSize = 15
-			local handle = {label = text, kind = "stat", value = tonumber(value) or 0}
+			local handle = {label = text, kind = "stat", value = tonumber(value) or 0, root = card, page = page}
 			local function roll(from, to, t0)
-				if not self.motion then
-					val.Text = tostring(math.floor(to * 100 + 0.5) / 100)
-					return
-				end
+				if not self.motion then val.Text = tostring(math.floor(to * 100 + 0.5) / 100); return end
 				local a = math.clamp((os.clock() - t0) / 0.25, 0, 1)
 				val.Text = tostring(math.floor((from + (to - from) * a) * 100 + 0.5) / 100)
 				if a < 1 and val.Parent then task.defer(roll, from, to, t0) end
 			end
-			handle.apply = function(v)
-				local shown = tonumber(val.Text) or v
-				roll(shown, v, os.clock())
-			end
+			handle.apply = function(v) roll(tonumber(val.Text) or v, v, os.clock()) end
 			register(handle)
 			return handle
 		end
 
-		tab.colorpicker = function(_, text, value, callback)
+		tab.colorpicker = function(_, text, value, callback, desc)
 			local def = type(value) == "table" and value or {r = 255, g = 122, b = 26, a = 1}
-			local card = row(40)
-			label(card, text, UDim2.new(1, -56, 0, 16), UDim2.fromOffset(12, 12), theme.typography.body, "text")
+			local card = row(desc and 52 or 40)
+			head(card, text, desc, 70)
 			local sw = make("TextButton", {
-				Size = UDim2.fromOffset(34, 22), Position = UDim2.new(1, -46, 0, 9),
+				Size = UDim2.fromOffset(38, 24), Position = UDim2.new(1, -50, 0, desc and 14 or 8),
 				BorderSizePixel = 0, Text = "", AutoButtonColor = true,
 			}, card)
 			corner(sw, theme.buttonRadius, "btn")
-			local handle = {label = text, kind = "colorpicker", value = def, callback = callback}
+			make("UIStroke", {Color = theme.color3.line, Thickness = 1, Transparency = 0.3}, sw)
+			local handle = {label = text, kind = "colorpicker", value = def, callback = callback, root = card, page = page}
 			local function paint(v)
 				sw.BackgroundColor3 = Color3.fromRGB(v.r, v.g, v.b)
 				sw.BackgroundTransparency = 1 - (v.a or 1)
@@ -960,36 +1130,23 @@ function M.new(config)
 			handle.apply = paint
 			register(handle)
 
-			local function closePopup()
-				if self.popup then self.popup:Destroy(); self.popup = nil end
-			end
-
 			local function open()
-				closePopup()
-				local s = self.scale.Scale
-				local px = (sw.AbsolutePosition.X - self.win.AbsolutePosition.X) / s
-				local py = (sw.AbsolutePosition.Y - self.win.AbsolutePosition.Y + sw.AbsoluteSize.Y) / s + 4
-				local popup = make("Frame", {
-					Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(200, 150),
-					BackgroundColor3 = theme.color3.card, BackgroundTransparency = style.card,
-					BorderSizePixel = 0, ZIndex = 20,
-				}, self.win)
-				corner(popup, theme.buttonRadius, "btn")
-				tint(popup, "BackgroundColor3", "card", "card")
-				make("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}, popup)
+				if self.popupOwner == sw then closePopup(); return end
+				local popup = popupSlot(214, 192, sw, sw)
+				make("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12)}, popup)
 				make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, popup)
 
-				local function chan(key, maxv)
-					local r = make("Frame", {Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1}, popup)
-					label(r, key, UDim2.fromOffset(14, 16), UDim2.fromOffset(0, 4), 9, "muted")
-					local tr = make("Frame", {
-						Position = UDim2.fromOffset(20, 9), Size = UDim2.new(1, -20, 0, 6), BorderSizePixel = 0,
-					}, r)
-					corner(tr, 3)
-					tint(tr, "BackgroundColor3", "line")
+				local function chan(key, maxv, order)
+					local r = make("Frame", {Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, LayoutOrder = order}, popup)
+					label(r, key:upper(), UDim2.fromOffset(16, 16), UDim2.fromOffset(0, 5), 10, "muted", true)
+					local tr = make("Frame", {Position = UDim2.fromOffset(22, 10), Size = UDim2.new(1, -22, 0, 6), BorderSizePixel = 0}, r)
+					corner(tr, 3); tint(tr, "BackgroundColor3", "line")
 					local fl = make("Frame", {Size = UDim2.fromScale((handle.value[key] or 0) / maxv, 1), BorderSizePixel = 0}, tr)
-					corner(fl, 3)
-					tint(fl, "BackgroundColor3", "accent")
+					corner(fl, 3); tint(fl, "BackgroundColor3", "accent")
+					local hit = make("TextButton", {
+						Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -16, 0, 26),
+						BackgroundTransparency = 1, Text = "", AutoButtonColor = false,
+					}, r)
 					local function upd(x)
 						local q = math.clamp((x - tr.AbsolutePosition.X) / math.max(1, tr.AbsoluteSize.X), 0, 1)
 						local v = {r = handle.value.r, g = handle.value.g, b = handle.value.b, a = handle.value.a}
@@ -997,15 +1154,23 @@ function M.new(config)
 						fl.Size = UDim2.fromScale(q, 1)
 						handle.set(v)
 					end
-					connect(tr.InputBegan, function(i)
+					connect(hit.InputBegan, function(i)
 						if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 							upd(i.Position.X)
 							drag(i, function(m) upd(m.Position.X) end)
 						end
 					end)
 				end
-				chan("r", 255); chan("g", 255); chan("b", 255)
-				self.popup = popup
+				chan("r", 255, 1); chan("g", 255, 2); chan("b", 255, 3)
+
+				local done = make("TextButton", {
+					Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 4, Text = "Done",
+					TextSize = theme.typography.body, Font = theme.boldFont,
+					TextColor3 = theme.color3.bg, BackgroundColor3 = theme.color3.accent,
+					BorderSizePixel = 0, AutoButtonColor = true,
+				}, popup)
+				corner(done, theme.buttonRadius, "btn")
+				connect(done.Activated, closePopup)
 			end
 
 			connect(sw.Activated, open)
@@ -1020,8 +1185,8 @@ function M.new(config)
 			local out = make("ScrollingFrame", {
 				Position = UDim2.fromOffset(0, title and 24 or 8),
 				Size = UDim2.new(1, -16, 1, title and -32 or -16),
-				BackgroundTransparency = 1, BorderSizePixel = 0,
-				ScrollBarThickness = 3, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+				BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+				AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
 			}, box)
 			make("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, out)
 			local api = {box = box}
@@ -1031,38 +1196,52 @@ function M.new(config)
 				out.CanvasPosition = Vector2.new(0, out.AbsoluteCanvasSize.Y)
 			end
 			function api:clear()
-				for _, c in ipairs(out:GetChildren()) do
-					if c:IsA("TextLabel") then c:Destroy() end
-				end
+				for _, c in ipairs(out:GetChildren()) do if c:IsA("TextLabel") then c:Destroy() end end
 			end
 			return api
 		end
 
-		connect(button.Activated, function() self:select(tab) end)
+		connect(navBtn.Activated, function() self:select(tab) end)
+		connect(tabBtn.Activated, function() self:select(tab) end)
 		self.tabs[#self.tabs + 1] = tab
 		self.tabMap[name] = tab
 		if #self.tabs == 1 then self:select(tab) end
 		return tab
 	end
 
-	-- keepScroll = true → jangan reset posisi scroll (dipakai saat refresh visual)
 	function self:select(target, keepScroll)
 		target = type(target) == "table" and target or self.tabMap[target]
 		if not target then return false end
 		for _, tab in ipairs(self.tabs) do
-			local selected = tab == target
-			tab.page.Visible = selected
-			tab.nav.BackgroundColor3 = selected and self.theme.color3.card or self.theme.color3.side
-			tab.nav.TextColor3 = selected and self.theme.color3.accent or self.theme.color3.muted
+			local on = tab == target
+			tab.page.Visible = on
+			tab.nav.BackgroundColor3 = on and self.theme.color3.card or self.theme.color3.side
+			tab.nav.TextColor3 = on and self.theme.color3.accent or self.theme.color3.muted
+			tab.tabBtn.BackgroundColor3 = on and self.theme.color3.card or self.theme.color3.side
+			tab.tabBtn.TextColor3 = on and self.theme.color3.accent or self.theme.color3.muted
 		end
 		self.selected = target
-		if not keepScroll then
-			target.page.CanvasPosition = Vector2.zero
-		end
+		if not keepScroll then target.page.CanvasPosition = Vector2.zero end
 		return true
 	end
 
-	-- ═══════════════ APPLY VISUALS ═══════════════
+	function self:toast(title, message)
+		local w = math.min(280, viewportSize().X - 24)
+		local box = make("Frame", {
+			Position = UDim2.new(1, -w - 12, 1, -100), Size = UDim2.fromOffset(w, 74),
+			BackgroundColor3 = theme.color3.card, BackgroundTransparency = 0.04,
+			BorderSizePixel = 0, ZIndex = 30,
+		}, self.gui)
+		corner(box, theme.buttonRadius + 2, "btn", 2)
+		make("UIStroke", {Color = theme.color3.line, Thickness = 1, Transparency = 0.3}, box)
+		label(box, tostring(title), UDim2.new(1, -24, 0, 16), UDim2.fromOffset(12, 9), 12, "text", true)
+		label(box, tostring(message or ""), UDim2.new(1, -24, 0, 14), UDim2.fromOffset(12, 32), 10, "muted")
+		tween(box, TweenInfo.new(0.16), {Position = UDim2.new(1, -w - 12, 1, -88)})
+		task.delay(3.5, function() if box.Parent then box:Destroy() end end)
+		return box
+	end
+
+	-- ═══════════════ APPLY ═══════════════
 	local function prune(list)
 		for i = #list, 1, -1 do
 			local item = list[i].item
@@ -1070,10 +1249,27 @@ function M.new(config)
 		end
 	end
 
-	local function applyVisuals()
-		theme, style = self.theme, self.style
+	local function compactActive()
+		if self.compactMode ~= nil then return self.compactMode == true end
+		return touchDevice() or viewportSize().X < 660
+	end
 
-		-- simpan posisi scroll semua page + nav sebelum refresh
+	local function setSizePreserveTop(newSize)
+		local vp = viewportSize()
+		local pos = self.win.Position
+		local cx = pos.X.Scale * vp.X + pos.X.Offset
+		local cy = pos.Y.Scale * vp.Y + pos.Y.Offset
+		local top = cy - self.win.AbsoluteSize.Y / 2
+		self.win.Size = newSize
+		local newH = newSize.Y.Offset * self.scale.Scale
+		self.win.Position = UDim2.fromOffset(cx, top + newH / 2)
+		if keepInside then keepInside() end
+	end
+
+	applyVisuals = function()
+		theme, style = self.theme, self.style
+		compact = compactActive()
+
 		local scrollMemo = {}
 		for _, tab in ipairs(self.tabs) do scrollMemo[tab.name] = tab.page.CanvasPosition end
 		local navMemo = self.nav.CanvasPosition
@@ -1083,24 +1279,39 @@ function M.new(config)
 		self.win.BackgroundColor3 = theme.color3.bg
 		self.win.BackgroundTransparency = style.window
 		if not minimized then
-			self.win.Size = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2])
-			normalSize = self.win.Size
+			local want = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2])
+			if self.win.Size ~= want then
+				setSizePreserveTop(want)
+				normalSize = want
+			end
 		end
 
 		self.stroke.Thickness = theme.strokeWidth or 1
-		self.stroke.Color = style.sheen and Color3.new(1, 1, 1) or (toColor(theme.strokeColor) or theme.color3.line)
-		self.stroke.Transparency = style.sheen and 0.35 or style.stroke
+		self.stroke.Color = toColor(theme.strokeColor) or theme.color3.line
+		self.stroke.Transparency = style.stroke
 
 		self.bar.Size = UDim2.new(1, 0, 0, theme.titleHeight)
 		self.body.Position = UDim2.fromOffset(0, theme.titleHeight)
 		self.body.Size = UDim2.new(1, 0, 1, -theme.titleHeight)
-		self.side.Size = UDim2.new(0, theme.sidebarWidth, 1, 0)
-		self.content.Size = UDim2.new(1, -theme.sidebarWidth, 1, 0)
-		self.content.Position = UDim2.fromOffset(theme.sidebarWidth, 0)
 		self.barMask.Size = UDim2.new(1, 0, 0, theme.radius)
 		self.barMask.Position = UDim2.new(0, 0, 1, -theme.radius)
 		self.sideMask.Size = UDim2.new(1, 0, 0, theme.radius)
 		self.sideMask.Position = UDim2.new(0, 0, 1, -theme.radius)
+
+		self.backdrop.BackgroundColor3 = theme.color3.bg
+		self.backdrop.BackgroundTransparency = readability()
+
+		self.side.Visible = not compact
+		self.tabBar.Visible = compact
+		self.tabBar.Size = UDim2.new(1, -16, 0, theme.tabBarHeight)
+		if compact then
+			self.content.Position = UDim2.fromOffset(0, theme.tabBarHeight + 4)
+			self.content.Size = UDim2.new(1, 0, 1, -(theme.tabBarHeight + 4))
+		else
+			self.side.Size = UDim2.new(0, theme.sidebarWidth, 1, 0)
+			self.content.Position = UDim2.fromOffset(theme.sidebarWidth, 0)
+			self.content.Size = UDim2.new(1, -theme.sidebarWidth, 1, 0)
+		end
 
 		for _, item in ipairs({self.bar, self.barMask, self.side, self.sideMask}) do
 			item.BackgroundColor3 = theme.color3.side
@@ -1124,28 +1335,43 @@ function M.new(config)
 		self.version.TextColor3 = theme.color3.faint
 		self.version.TextSize = theme.typography.caption
 
-		for _, record in ipairs(self.labels) do
-			record.item.Font = record.bold and theme.boldFont or theme.font
-			record.item.TextColor3 = theme.color3[record.color] or theme.color3.text
+		local strokeT = (style.window or 0) >= 0.55 and 0.88 or 1
+		for _, rec in ipairs(self.labels) do
+			rec.item.Font = rec.bold and theme.boldFont or theme.font
+			rec.item.TextColor3 = theme.color3[rec.color] or theme.color3.text
+			rec.item.TextStrokeTransparency = strokeT
+			rec.item.TextStrokeColor3 = theme.color3.bg
 		end
 
-		local barButtons = {self.minimizeButton, self.closeButton}
-		if self.settingsButton then barButtons[#barButtons + 1] = self.settingsButton end
-		for _, button in ipairs(barButtons) do
-			button.BackgroundColor3 = theme.color3.card
-			button.BackgroundTransparency = style.card
-			button.TextColor3 = theme.color3.muted
-			button.Font = theme.font
+		local barSize = compact and 34 or 30
+		local buttons = {self.minimizeButton, self.closeButton}
+		if self.settingsButton then buttons[#buttons + 1] = self.settingsButton end
+		for _, b in ipairs(buttons) do
+			b.Size = UDim2.fromOffset(barSize, barSize)
+			b.BackgroundColor3 = theme.color3.card
+			b.BackgroundTransparency = math.min(style.card, 0.12)
+			b.TextColor3 = theme.color3.text
+			b.Font = theme.font
 		end
+		self.title.Size = UDim2.new(1, -(compact and 150 or 168), 0, 20)
+		self.subtitle.Size = self.title.Size
+
+		self.gripPill.BackgroundColor3 = theme.color3.faint
+		self.pill.BackgroundColor3 = theme.color3.card
+		self.pill.TextColor3 = theme.color3.accent
 
 		for _, tab in ipairs(self.tabs) do
 			tab.nav.Font = theme.font
 			tab.nav.TextSize = theme.typography.body
-			tab.nav.Size = UDim2.new(1, 0, 0, theme.navHeight)
+			tab.nav.Size = UDim2.new(1, 0, 0, compact and 36 or theme.navHeight)
 			tab.nav.BackgroundTransparency = style.sidebar
+			tab.tabBtn.Font = theme.font
+			tab.tabBtn.TextSize = theme.typography.body
+			tab.tabBtn.Size = UDim2.fromOffset(0, compact and 32 or 30)
+			tab.tabBtn.BackgroundTransparency = style.sidebar
 			tab.page.ScrollBarImageColor3 = theme.color3.accent
 			tab.pad.PaddingTop = UDim.new(0, theme.padding)
-			tab.pad.PaddingBottom = UDim.new(0, theme.padding)
+			tab.pad.PaddingBottom = UDim.new(0, theme.padding + 10)
 			tab.pad.PaddingLeft = UDim.new(0, theme.padding)
 			tab.pad.PaddingRight = UDim.new(0, theme.padding)
 			tab.layout.Padding = UDim.new(0, theme.spacing)
@@ -1154,7 +1380,9 @@ function M.new(config)
 		for _, t in ipairs(self.tints) do
 			t.item[t.prop] = theme.color3[t.color] or theme.color3.text
 			if t.styleKey then
-				t.item[t.prop == "BackgroundColor3" and "BackgroundTransparency" or "Transparency"] = style[t.styleKey]
+				local v = style[t.styleKey]
+				if t.styleKey == "card" then v = math.min(v, 0.5) end
+				t.item[t.prop == "BackgroundColor3" and "BackgroundTransparency" or "Transparency"] = v
 			end
 		end
 
@@ -1167,22 +1395,21 @@ function M.new(config)
 		local sig = styleSig()
 		if sig ~= self._styleSig then
 			self._styleSig = sig
-			updateBlur()
-			updateSheen()
+			updateBlur(); updateSheen()
 		end
 		if self.blur then self.blur.Enabled = self.win.Visible end
 
 		if layout then layout() end
 
-		-- pulihkan posisi scroll (tidak lompat ke atas saat ganti setting)
 		for _, tab in ipairs(self.tabs) do
 			local memo = scrollMemo[tab.name]
 			if memo then tab.page.CanvasPosition = memo end
+			self:_clampPage(tab.page)
 		end
 		self.nav.CanvasPosition = navMemo
 	end
 
-	local function scheduleApply()
+	scheduleApply = function()
 		if self._applyQueued or not self.alive then return end
 		self._applyQueued = true
 		task.defer(function()
@@ -1191,17 +1418,17 @@ function M.new(config)
 		end)
 	end
 
-	-- ═══════════════ RUNTIME SETTERS ═══════════════
+	-- ═══════════════ SETTERS ═══════════════
 	function self:registerTheme(name, def)
-		assert(type(name) == "string" and name ~= "", "Theme name must be a non-empty string")
-		assert(type(def) == "table", "Theme definition must be a table")
+		assert(type(name) == "string" and name ~= "", "Theme name required")
+		assert(type(def) == "table", "Theme definition required")
 		self.themes[name] = copy(def)
 		return self.themes
 	end
 
 	function self:themeList()
 		local list = {}
-		for name in pairs(self.themes) do list[#list + 1] = name end
+		for n in pairs(self.themes) do list[#list + 1] = n end
 		table.sort(list)
 		return list
 	end
@@ -1214,13 +1441,35 @@ function M.new(config)
 		return self.theme
 	end
 
-	function self:setStyle(value)
-		self.style = resolveStyle(value)
-		if tonumber(self.style.glassLevel) then
-			self.glassLevel = math.clamp(tonumber(self.style.glassLevel), 0, 10)
+	function self:setStyle(value, keepOverrides)
+		self.styleSource = value
+		if keepOverrides == false then self.styleOverrides = {} end
+		self.style = resolveStyleNow()
+		if tonumber(self.style.glassWarp) then
+			self.glassWarp = math.clamp(tonumber(self.style.glassWarp), 0, 10)
 		end
 		scheduleApply()
 		return self.style
+	end
+
+	function self:setUiAlpha(percent)
+		local p = tonumber(percent)
+		if not p then return false end
+		p = math.clamp(p, 0, 90) / 100
+		self.styleOverrides.window = p
+		self.styleOverrides.sidebar = math.clamp(p * 0.7, 0, 0.9)
+		self.styleOverrides.card = math.clamp(p * 0.36, 0, 0.6)
+		self.style = resolveStyleNow()
+		scheduleApply()
+		return p * 100
+	end
+
+	function self:clearUiAlpha()
+		self.styleOverrides.window = nil
+		self.styleOverrides.sidebar = nil
+		self.styleOverrides.card = nil
+		self.style = resolveStyleNow()
+		scheduleApply()
 	end
 
 	function self:patchOverrides(patch, replace)
@@ -1262,9 +1511,9 @@ function M.new(config)
 		return true
 	end
 
-	function self:setRadius(windowRadius, buttonRadius)
+	function self:setRadius(windowRadius, controlRadius)
 		if tonumber(windowRadius) then self.overrides.radius = math.clamp(math.floor(windowRadius), 0, 32) end
-		if tonumber(buttonRadius) then self.overrides.buttonRadius = math.clamp(math.floor(buttonRadius), 0, 24) end
+		if tonumber(controlRadius) then self.overrides.buttonRadius = math.clamp(math.floor(controlRadius), 0, 24) end
 		self.theme = resolve()
 		scheduleApply()
 		return true
@@ -1281,16 +1530,8 @@ function M.new(config)
 		return true
 	end
 
-	function self:setMotion(enabled)
-		self.motion = enabled == true
-		return self.motion
-	end
-
-	function self:setBlur(enabled)
-		self.blurEnabled = enabled == true
-		scheduleApply()
-		return self.blurEnabled
-	end
+	function self:setMotion(v) self.motion = v == true; return self.motion end
+	function self:setBlur(v) self.blurEnabled = v == true; scheduleApply(); return self.blurEnabled end
 
 	function self:setScale(value)
 		self.userScale = math.clamp(tonumber(value) or 1, 0.3, 2)
@@ -1301,24 +1542,24 @@ function M.new(config)
 	function self:setToggleKey(keyName)
 		if type(keyName) == "string" then
 			local ok, item = pcall(function() return Enum.KeyCode[keyName] end)
-			if ok and typeof(item) == "EnumItem" then
-				self.toggleKey = keyName
-				return true
-			end
+			if ok and typeof(item) == "EnumItem" then self.toggleKey = keyName; return true end
 		end
 		return false
 	end
 
-	-- glassLevel = nilai Transparency mentah part glass (0–10). 2 = gelombang terlihat.
-	function self:setGlassLevel(value)
+	function self:setGlassWarp(value)
 		local n = tonumber(value)
 		if not n then return false end
-		self.glassLevel = math.clamp(n, 0, 10)
-		return self.glassLevel
+		self.glassWarp = math.clamp(n, 0, 10)
+		return self.glassWarp
 	end
 
-	function self:getGlassLevel()
-		return self.glassLevel or 2
+	function self:getGlassWarp() return self.glassWarp or 2 end
+
+	function self:setCompact(mode)
+		self.compactMode = mode
+		scheduleApply()
+		return self.compactMode
 	end
 
 	function self:setSettingsHandler(fn)
@@ -1327,30 +1568,36 @@ function M.new(config)
 	end
 
 	function self:openSettings()
-		if type(self.onSettings) == "function" then
-			run(self.onSettings)
-		else
-			self:toast("Settings", "Handler belum dipasang")
-		end
+		if type(self.onSettings) == "function" then run(self.onSettings)
+		else self:toast("Settings", "No handler installed") end
 		return self
+	end
+
+	local function updatePill()
+		self.pill.Visible = (not self.win.Visible) and (compact or touchDevice())
 	end
 
 	function self:show()
 		self.win.Visible = true
 		if self.blur then self.blur.Enabled = true end
+		updatePill()
+		if keepInside then keepInside() end
 	end
 
 	function self:hide()
 		self.win.Visible = false
 		if self.blur then self.blur.Enabled = false end
+		closePopup()
+		updatePill()
 	end
 
 	function self:destroy()
 		if not self.alive then return end
 		self.alive = false
-		for _, connection in ipairs(self.connections) do pcall(function() connection:Disconnect() end) end
+		detachGlass(self.win)
+		for _, c in ipairs(self.connections) do pcall(function() c:Disconnect() end) end
 		if self.blur then self.blur:Destroy() end
-		if self.popup then self.popup:Destroy() end
+		closePopup()
 		self.gui:Destroy()
 		for i = #M.instances, 1, -1 do
 			if M.instances[i] == self then table.remove(M.instances, i) end
@@ -1363,7 +1610,10 @@ function M.new(config)
 		if minimized then normalSize = self.win.Size end
 		self.body.Visible = not minimized
 		self.barMask.Visible = not minimized
-		self.win.Size = minimized and UDim2.fromOffset(self.theme.windowSize[1], self.theme.titleHeight) or normalSize
+		local target = minimized
+			and UDim2.fromOffset(self.theme.windowSize[1], self.theme.titleHeight)
+			or (normalSize or UDim2.fromOffset(self.theme.windowSize[1], self.theme.windowSize[2]))
+		setSizePreserveTop(target)
 	end)
 
 	connect(self.closeButton.Activated, function()
@@ -1374,6 +1624,8 @@ function M.new(config)
 		connect(self.settingsButton.Activated, function() self:openSettings() end)
 	end
 
+	connect(self.pill.Activated, function() self:show() end)
+
 	connect(UIS.InputBegan, function(input, processed)
 		if processed then return end
 		if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name == self.toggleKey then
@@ -1381,61 +1633,119 @@ function M.new(config)
 		end
 	end)
 
-	local function keepInside()
-		local camera = workspace.CurrentCamera
-		if not camera then return end
-		local viewport = camera.ViewportSize
-		if viewport.X <= 0 or viewport.Y <= 0 then return end
-		local half = self.win.AbsoluteSize / 2
-		local center = self.win.Position
-		local cx = center.X.Scale * viewport.X + center.X.Offset
-		local cy = center.Y.Scale * viewport.Y + center.Y.Offset
-		cx = math.clamp(cx, half.X + 4, math.max(half.X + 4, viewport.X - half.X - 4))
-		cy = math.clamp(cy, half.Y + 4, math.max(half.Y + 4, viewport.Y - half.Y - 4))
+	keepInside = function()
+		local vp = viewportSize()
+		if vp.X <= 0 or vp.Y <= 0 then return end
+		local inset = safeInset()
+		local size = self.win.AbsoluteSize
+		local half = size / 2
+		local pos = self.win.Position
+		local cx = pos.X.Scale * vp.X + pos.X.Offset
+		local cy = pos.Y.Scale * vp.Y + pos.Y.Offset
+
+		local topLimit = inset.Y + 4
+		local bottomLimit = vp.Y - 4
+		local minCy = topLimit + half.Y
+		local maxCy = bottomLimit - half.Y
+		cy = (maxCy < minCy) and minCy or math.clamp(cy, minCy, maxCy)
+
+		local keepX = math.min(110, size.X)
+		local minCx = keepX - half.X
+		local maxCx = vp.X - keepX + half.X
+		if size.X + 8 <= vp.X then
+			minCx = math.max(minCx, half.X + 4)
+			maxCx = math.min(maxCx, vp.X - half.X - 4)
+		end
+		cx = math.clamp(cx, minCx, math.max(minCx, maxCx))
+
 		self.win.Position = UDim2.fromOffset(cx, cy)
 	end
+
 	self.center = function()
-		self.win.Position = UDim2.fromScale(0.5, 0.5)
+		local vp = viewportSize()
+		local inset = safeInset()
+		self.win.Position = UDim2.fromOffset(vp.X / 2, (vp.Y + inset.Y) / 2)
 		keepInside()
 	end
 
 	local dragInput, dragStart, startPosition
-	connect(self.bar.InputBegan, function(input)
+	local function beginDrag(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragInput, dragStart, startPosition = input, input.Position, self.win.Position
 		end
-	end)
-	connect(UIS.InputChanged, function(input)
-		if dragInput and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local delta = input.Position - dragStart
-			self.win.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X,
-				startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
-			keepInside()
+	end
+	connect(self.bar.InputBegan, beginDrag)
+
+	local lastGripTap = 0
+	connect(self.grip.InputBegan, function(input)
+		beginDrag(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local now = os.clock()
+			if now - lastGripTap < 0.35 then self:center(); lastGripTap = 0
+			else lastGripTap = now end
 		end
 	end)
+
+	local pillDrag, pillStart, pillPos = nil, nil, nil
+	connect(self.pill.InputBegan, function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			pillDrag, pillStart, pillPos = input, input.Position, self.pill.Position
+		end
+	end)
+
+	connect(UIS.InputChanged, function(input)
+		local moving = input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch
+		if dragInput and (input == dragInput or moving) then
+			local d = input.Position - dragStart
+			self.win.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + d.X,
+				startPosition.Y.Scale, startPosition.Y.Offset + d.Y)
+			keepInside()
+		end
+		if pillDrag and (input == pillDrag or moving) then
+			local d = input.Position - pillStart
+			self.pill.Position = UDim2.new(pillPos.X.Scale, pillPos.X.Offset + d.X, pillPos.Y.Scale, pillPos.Y.Offset + d.Y)
+		end
+	end)
+
 	connect(UIS.InputEnded, function(input)
 		if input == dragInput or input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			dragInput = nil
 		end
+		if input == pillDrag then
+			pillDrag = nil
+			local vp = viewportSize()
+			local p = self.pill.Position
+			local cx = math.clamp(p.X.Scale * vp.X + p.X.Offset, 54, vp.X - 8)
+			local cy = math.clamp(p.Y.Scale * vp.Y + p.Y.Offset, 60, vp.Y - 8)
+			self.pill.Position = UDim2.fromOffset(cx, cy)
+		end
 	end)
 
 	layout = function()
-		local camera = workspace.CurrentCamera
-		if not camera or minimized then return end
-		local viewport = camera.ViewportSize
-		local width, height = self.theme.windowSize[1], self.theme.windowSize[2]
-		local fit = math.max(0.4, math.min(1, (viewport.X - 24) / width, (viewport.Y - 36) / height))
-		self.scale.Scale = math.clamp(fit * self.userScale, 0.3, 2)
+		local vp = viewportSize()
+		if not minimized then
+			local w, h = self.theme.windowSize[1], self.theme.windowSize[2]
+			local inset = safeInset()
+			local fit = math.max(0.4, math.min(1, (vp.X - 20) / w, (vp.Y - inset.Y - 28) / h))
+			self.scale.Scale = math.clamp(fit * self.userScale, 0.3, 2)
+		end
 		keepInside()
+		updatePill()
 	end
 
+	applyVisuals()
 	layout()
+
 	local camera = workspace.CurrentCamera
-	if camera then connect(camera:GetPropertyChangedSignal("ViewportSize"), layout) end
+	if camera then connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
+		scheduleApply(); layout()
+	end) end
 	connect(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
-		layout()
+		scheduleApply(); layout()
 		camera = workspace.CurrentCamera
-		if camera then connect(camera:GetPropertyChangedSignal("ViewportSize"), layout) end
+		if camera then connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
+			scheduleApply(); layout()
+		end) end
 	end)
 
 	M.instances[#M.instances + 1] = self
