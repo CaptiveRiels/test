@@ -1,9 +1,8 @@
--- RLibrary · settings/Settings.luau · v1.0.2
--- State + precedence resolver + persist + apply-to-all. Tanpa UI.
+-- RLibrary · settings/Settings.luau · v1.1.0
+-- State, precedence resolver, persistence, apply-to-all. No UI.
 
 local HS = game:GetService("HttpService")
-
-local M = {version = "1.0.2", name = "RLibrary.Settings"}
+local M = {version = "1.1.0", name = "RLibrary.Settings"}
 
 local DEFAULTS = {
 	scheme = "dark",
@@ -12,11 +11,13 @@ local DEFAULTS = {
 	font = "Gotham",
 	motion = true,
 	blur = true,
-	glassLevel = 2,
+	glassWarp = 2,
+	uiAlpha = nil,
 	radius = 12,
 	btnRadius = 6,
 	strokeW = 1,
-	scale = 1,
+	scale = 100,
+	compact = "auto",
 	toggleKey = "RightShift",
 	persist = true,
 	perfMode = false,
@@ -29,32 +30,30 @@ local SPEC = {
 	font = {kind = "font"},
 	accent = {kind = "color?"},
 	strokeC = {kind = "color?"},
+	uiAlpha = {kind = "number?", min = 0, max = 90, round = true},
 	motion = {kind = "bool"},
 	blur = {kind = "bool"},
 	persist = {kind = "bool"},
 	perfMode = {kind = "bool"},
-	glassLevel = {kind = "number", min = 0, max = 10},
+	glassWarp = {kind = "number", min = 0, max = 10},
 	radius = {kind = "number", min = 0, max = 32, round = true},
 	btnRadius = {kind = "number", min = 0, max = 24, round = true},
 	strokeW = {kind = "number", min = 0, max = 5},
-	scale = {kind = "number", min = 0.5, max = 2},
+	scale = {kind = "number", min = 70, max = 130, round = true},
+	compact = {kind = "enum", options = {"auto", "on", "off"}},
 	toggleKey = {kind = "keycode"},
 }
 
 local FALLBACK_COLORS = {
 	bg = "0F141A", side = "141B23", card = "1A222C", line = "28333F",
-	text = "E9F0F4", muted = "8B9AA8", faint = "5F6E7C", accent = "45D6A6",
+	text = "E9F0F4", muted = "9FB0BE", faint = "7C8C9A", accent = "45D6A6",
 }
 
 local LIGHT_MAP = {
-	bg = {v = 0.97, sf = 0.35},
-	side = {v = 0.93, sf = 0.40},
-	card = {v = 1.00, sf = 0.25},
-	line = {v = 0.84, sf = 0.45},
-	text = {v = 0.14, sf = 0.80},
-	muted = {v = 0.44, sf = 0.60},
-	faint = {v = 0.63, sf = 0.45},
-	accent = {v = 0.66, sf = 1.00},
+	bg = {v = 0.97, sf = 0.30}, side = {v = 0.93, sf = 0.36},
+	card = {v = 1.00, sf = 0.20}, line = {v = 0.82, sf = 0.42},
+	text = {v = 0.13, sf = 0.85}, muted = {v = 0.38, sf = 0.65},
+	faint = {v = 0.55, sf = 0.50}, accent = {v = 0.62, sf = 1.00},
 }
 
 local FONT_DEFS = {
@@ -67,39 +66,33 @@ local FONT_DEFS = {
 	{name = "Code", regular = "Code", bold = "Code"},
 }
 
-local function copy(value)
-	if type(value) ~= "table" then return value end
-	local out = {}
-	for k, v in pairs(value) do out[k] = copy(v) end
-	return out
+local STYLE_ALPHA = {default = 0, transparent = 45, liquidglass = 70}
+
+local function copy(v)
+	if type(v) ~= "table" then return v end
+	local o = {}
+	for k, x in pairs(v) do o[k] = copy(x) end
+	return o
 end
 
-local function merge(target, source)
-	if type(source) ~= "table" then return target end
-	for k, v in pairs(source) do
-		if type(v) == "table" and type(target[k]) == "table" and k ~= "windowSize" then
-			merge(target[k], v)
-		else
-			target[k] = copy(v)
-		end
+local function merge(t, s)
+	if type(s) ~= "table" then return t end
+	for k, v in pairs(s) do
+		if type(v) == "table" and type(t[k]) == "table" and k ~= "windowSize" then merge(t[k], v)
+		else t[k] = copy(v) end
 	end
-	return target
+	return t
 end
 
-local function toColor(value)
-	if typeof(value) == "Color3" then return value end
-	if type(value) == "table" and value.r then
-		return Color3.fromRGB(
-			math.clamp(tonumber(value.r) or 0, 0, 255),
-			math.clamp(tonumber(value.g) or 0, 0, 255),
-			math.clamp(tonumber(value.b) or 0, 0, 255)
-		)
+local function toColor(v)
+	if typeof(v) == "Color3" then return v end
+	if type(v) == "table" and v.r then
+		return Color3.fromRGB(math.clamp(tonumber(v.r) or 0, 0, 255),
+			math.clamp(tonumber(v.g) or 0, 0, 255), math.clamp(tonumber(v.b) or 0, 0, 255))
 	end
-	if value == nil then return nil end
-	local hex = tostring(value):gsub("%s", ""):gsub("^#", "")
-	local ok, result = pcall(Color3.fromHex, hex)
-	if ok then return result end
-	return nil
+	if v == nil then return nil end
+	local ok, c = pcall(Color3.fromHex, (tostring(v):gsub("%s", ""):gsub("^#", "")))
+	return ok and c or nil
 end
 
 local function hexOf(c)
@@ -107,10 +100,9 @@ local function hexOf(c)
 		math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5))
 end
 
-local function enumFont(name)
-	local ok, result = pcall(function() return Enum.Font[name] end)
-	if ok and typeof(result) == "EnumItem" then return result end
-	return nil
+local function enumFont(n)
+	local ok, r = pcall(function() return Enum.Font[n] end)
+	return (ok and typeof(r) == "EnumItem") and r or nil
 end
 
 local function deriveLight(colors)
@@ -119,15 +111,10 @@ local function deriveLight(colors)
 		local c = toColor(value)
 		if c then
 			local h, s, v = c:ToHSV()
-			local map = LIGHT_MAP[key]
-			if map then
-				out[key] = hexOf(Color3.fromHSV(h, math.clamp(s * map.sf, 0, 1), map.v))
-			else
-				out[key] = hexOf(Color3.fromHSV(h, s, math.clamp(1 - v, 0, 1)))
-			end
-		else
-			out[key] = value
-		end
+			local m = LIGHT_MAP[key]
+			out[key] = m and hexOf(Color3.fromHSV(h, math.clamp(s * m.sf, 0, 1), m.v))
+				or hexOf(Color3.fromHSV(h, s, math.clamp(1 - v, 0, 1)))
+		else out[key] = value end
 	end
 	return out
 end
@@ -137,12 +124,10 @@ local function normalizeThemeDef(def)
 	local out = {name = def.name}
 	local dark = def.colors or def.dark
 	out.colors = type(dark) == "table" and copy(dark) or {}
-	if type(def.light) == "table" then
-		out.light = {colors = copy(def.light.colors or def.light)}
-	end
-	for _, key in ipairs({"radius", "buttonRadius", "strokeWidth", "spacing", "padding",
-		"sidebarWidth", "titleHeight", "navHeight", "windowSize", "typography"}) do
-		if def[key] ~= nil then out[key] = copy(def[key]) end
+	if type(def.light) == "table" then out.light = {colors = copy(def.light.colors or def.light)} end
+	for _, k in ipairs({"radius","buttonRadius","strokeWidth","spacing","padding",
+		"sidebarWidth","titleHeight","navHeight","tabBarHeight","windowSize","typography"}) do
+		if def[k] ~= nil then out[k] = copy(def[k]) end
 	end
 	return out
 end
@@ -166,33 +151,27 @@ local function readState(file)
 	end)
 	if not ok or type(raw) ~= "string" then return nil end
 	local ok2, data = pcall(function() return HS:JSONDecode(raw) end)
-	if ok2 and type(data) == "table" then return data end
-	return nil
+	return (ok2 and type(data) == "table") and data or nil
 end
 
-local function sortedKeys(tbl)
-	local list = {}
-	for k in pairs(tbl) do list[#list + 1] = k end
-	table.sort(list)
-	return list
+local function sortedKeys(t)
+	local l = {}
+	for k in pairs(t) do l[#l + 1] = k end
+	table.sort(l)
+	return l
 end
 
 M.DEFAULTS = DEFAULTS
 
 function M.new(config)
 	config = config or {}
-
 	local self = {
 		library = config.library,
 		file = config.file or "RLibrary/settings.json",
 		persistEnabled = config.persist ~= false,
 		defaults = merge(copy(DEFAULTS), type(config.defaults) == "table" and config.defaults or {}),
-		themes = {},
-		styles = {},
-		fonts = {},
-		fontNames = {},
-		subscribers = {},
-		_destroyed = false,
+		themes = {}, styles = {}, fonts = {}, fontNames = {},
+		subscribers = {}, _destroyed = false,
 	}
 
 	local themeSource = config.themes
@@ -200,8 +179,8 @@ function M.new(config)
 		themeSource = (self.library and self.library.THEMES) or {mint = {colors = copy(FALLBACK_COLORS)}}
 	end
 	for id, def in pairs(themeSource) do
-		local norm = normalizeThemeDef(def)
-		if norm then self.themes[id] = norm end
+		local n = normalizeThemeDef(def)
+		if n then self.themes[id] = n end
 	end
 	if not next(self.themes) then self.themes.mint = {colors = copy(FALLBACK_COLORS)} end
 
@@ -213,14 +192,12 @@ function M.new(config)
 	for id, def in pairs(styleSource) do
 		if type(def) == "table" then self.styles[id] = copy(def) end
 	end
-	if not next(self.styles) then
-		self.styles.default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0}
-	end
+	if not next(self.styles) then self.styles.default = {window = 0, sidebar = 0, card = 0, stroke = 0.3, blur = 0} end
 
 	for _, def in ipairs(FONT_DEFS) do
-		local regular = enumFont(def.regular)
-		if regular then
-			self.fonts[def.name] = {regular = regular, bold = enumFont(def.bold) or regular}
+		local r = enumFont(def.regular)
+		if r then
+			self.fonts[def.name] = {regular = r, bold = enumFont(def.bold) or r}
 			self.fontNames[#self.fontNames + 1] = def.name
 		end
 	end
@@ -233,15 +210,13 @@ function M.new(config)
 	if self.persistEnabled then
 		local saved = readState(self.file)
 		if saved then
-			for key, value in pairs(saved) do
-				if SPEC[key] then self.state[key] = value end
-			end
+			if saved.glassLevel ~= nil and saved.glassWarp == nil then saved.glassWarp = saved.glassLevel end
+			if type(saved.scale) == "number" and saved.scale <= 2 then saved.scale = saved.scale * 100 end
+			for k, v in pairs(saved) do if SPEC[k] then self.state[k] = v end end
 		end
 	end
 	if type(config.state) == "table" then
-		for key, value in pairs(config.state) do
-			if SPEC[key] then self.state[key] = value end
-		end
+		for k, v in pairs(config.state) do if SPEC[k] then self.state[k] = v end end
 	end
 
 	self.baseColors = copy((self.library and self.library.BASE and self.library.BASE.colors) or FALLBACK_COLORS)
@@ -249,41 +224,38 @@ function M.new(config)
 	local function normalize(key, value)
 		local spec = SPEC[key]
 		if not spec then return false, "unknown_key" end
-
-		if spec.kind == "bool" then
-			return true, value == true
-
+		if spec.kind == "bool" then return true, value == true
 		elseif spec.kind == "number" then
 			local n = tonumber(value)
 			if not n then return false, "not_number" end
 			n = math.clamp(n, spec.min, spec.max)
 			if spec.round then n = math.floor(n + 0.5) end
 			return true, n
-
+		elseif spec.kind == "number?" then
+			if value == nil then return true, nil end
+			local n = tonumber(value)
+			if not n then return false, "not_number" end
+			n = math.clamp(n, spec.min, spec.max)
+			if spec.round then n = math.floor(n + 0.5) end
+			return true, n
 		elseif spec.kind == "enum" then
 			if table.find(spec.options, value) then return true, value end
 			return false, "not_allowed"
-
 		elseif spec.kind == "id" then
 			local pool = key == "theme" and self.themes or self.styles
 			if type(value) == "string" and pool[value] then return true, value end
 			return false, "unknown_id"
-
 		elseif spec.kind == "font" then
 			if type(value) == "string" and self.fonts[value] then return true, value end
 			if typeof(value) == "EnumItem" then
-				for name, pair in pairs(self.fonts) do
-					if pair.regular == value then return true, name end
-				end
+				for n, p in pairs(self.fonts) do if p.regular == value then return true, n end end
 			end
 			return false, "unknown_font"
-
 		elseif spec.kind == "color?" then
 			if value == nil or value == "" then return true, nil end
 			local c = toColor(value)
 			if c then return true, hexOf(c) end
 			return false, "bad_color"
-
 		elseif spec.kind == "keycode" then
 			if type(value) == "string" then
 				local ok, item = pcall(function() return Enum.KeyCode[value] end)
@@ -295,24 +267,26 @@ function M.new(config)
 	end
 
 	for key in pairs(SPEC) do
-		local ok, norm = normalize(key, self.state[key])
-		if ok then
-			self.state[key] = norm
-		elseif key ~= "accent" and key ~= "strokeC" then
-			self.state[key] = copy(self.defaults[key])
-		else
-			self.state[key] = nil
-		end
+		local ok, n = normalize(key, self.state[key])
+		if ok then self.state[key] = n
+		elseif key == "accent" or key == "strokeC" or key == "uiAlpha" then self.state[key] = nil
+		else self.state[key] = copy(self.defaults[key]) end
 	end
 	if not self.themes[self.state.theme] then self.state.theme = sortedKeys(self.themes)[1] end
 	if not self.styles[self.state.style] then self.state.style = sortedKeys(self.styles)[1] end
 	if not self.fonts[self.state.font] then self.state.font = self.defaults.font end
 
+	function self:presetAlpha(styleId)
+		local preset = STYLE_ALPHA[styleId]
+		if preset then return preset end
+		local def = self.styles[styleId]
+		return math.floor(((def and def.window) or 0) * 100 + 0.5)
+	end
+
 	function self:resolve()
 		local st = self.state
 		local themeId = self.themes[st.theme] and st.theme or sortedKeys(self.themes)[1]
 		local def = self.themes[themeId]
-
 		local colors = merge(copy(self.baseColors), copy(def.colors or {}))
 
 		if st.scheme == "light" then
@@ -322,24 +296,20 @@ function M.new(config)
 				colors = deriveLight(colors)
 			end
 		end
-
 		if st.accent then colors.accent = st.accent end
 
-		local fontPair = self.fonts[st.font] or self.fonts[self.defaults.font]
-		local regular = (fontPair and fontPair.regular) or Enum.Font.Gotham
-		local bold = (fontPair and fontPair.bold) or regular
-
+		local fp = self.fonts[st.font] or self.fonts[self.defaults.font]
 		local theme = {
 			colors = colors,
 			radius = st.radius,
 			buttonRadius = st.btnRadius,
 			strokeWidth = st.strokeW,
-			font = regular,
-			boldFont = bold,
+			font = (fp and fp.regular) or Enum.Font.Gotham,
+			boldFont = (fp and fp.bold) or Enum.Font.Gotham,
 		}
 		if st.strokeC then theme.strokeColor = st.strokeC end
-		for _, key in ipairs({"spacing", "padding", "sidebarWidth", "titleHeight", "navHeight", "windowSize", "typography"}) do
-			if def[key] ~= nil then theme[key] = copy(def[key]) end
+		for _, k in ipairs({"spacing","padding","sidebarWidth","titleHeight","navHeight","tabBarHeight","windowSize","typography"}) do
+			if def[k] ~= nil then theme[k] = copy(def[k]) end
 		end
 
 		local styleId = st.style
@@ -351,39 +321,45 @@ function M.new(config)
 			end
 		end
 
+		local alpha = st.uiAlpha
+		if alpha == nil then alpha = self:presetAlpha(styleId) end
+
 		local styleTable = copy(self.styles[styleId] or self.styles[sortedKeys(self.styles)[1]])
-		styleTable.glassLevel = st.glassLevel
+		local a = math.clamp(alpha, 0, 90) / 100
+		styleTable.window = a
+		styleTable.sidebar = math.clamp(a * 0.7, 0, 0.9)
+		styleTable.card = math.clamp(a * 0.36, 0, 0.6)
+		styleTable.glassWarp = st.glassWarp
 
 		return {
-			theme = theme,
-			style = styleTable,
-			styleId = styleId,
-			glassLevel = st.glassLevel,
-			blur = blur,
-			motion = motion,
-			scale = st.scale,
-			toggleKey = st.toggleKey,
-			scheme = st.scheme,
-			themeId = themeId,
+			theme = theme, style = styleTable, styleId = styleId,
+			glassWarp = st.glassWarp, uiAlpha = alpha,
+			blur = blur, motion = motion,
+			scale = st.scale / 100, toggleKey = st.toggleKey,
+			compact = st.compact, scheme = st.scheme, themeId = themeId,
 			accentHex = colors.accent,
+			showWarp = styleId == "liquidglass",
+			showAlpha = styleId ~= "default",
 		}
 	end
 
-	local function push(lib, resolved)
+	local function push(lib, r)
 		if type(lib) ~= "table" or lib.alive == false then return end
-		if lib.setTheme then lib:setTheme(resolved.theme, false) end
-		if lib.setStyle then lib:setStyle(resolved.style) end
-		if lib.setMotion then lib:setMotion(resolved.motion) end
-		if lib.setBlur then lib:setBlur(resolved.blur) end
-		if lib.setScale then lib:setScale(resolved.scale) end
-		if lib.setToggleKey then lib:setToggleKey(resolved.toggleKey) end
-		if lib.setGlassLevel then lib:setGlassLevel(resolved.glassLevel) end
+		if lib.setTheme then lib:setTheme(r.theme, false) end
+		if lib.setStyle then lib:setStyle(r.style, false) end
+		if lib.setMotion then lib:setMotion(r.motion) end
+		if lib.setBlur then lib:setBlur(r.blur) end
+		if lib.setScale then lib:setScale(r.scale) end
+		if lib.setToggleKey then lib:setToggleKey(r.toggleKey) end
+		if lib.setCompact then
+			lib:setCompact(r.compact == "auto" and nil or (r.compact == "on"))
+		end
+		if lib.setGlassWarp then lib:setGlassWarp(r.glassWarp) end
 	end
 
 	local function notify(changedKey)
 		for i = #self.subscribers, 1, -1 do
-			local fn = self.subscribers[i]
-			local ok, err = pcall(fn, self.state, self.resolved, changedKey)
+			local ok, err = pcall(self.subscribers[i], self.state, self.resolved, changedKey)
 			if not ok then
 				warn("[RLibrary.Settings] subscriber: " .. tostring(err))
 				table.remove(self.subscribers, i)
@@ -393,15 +369,15 @@ function M.new(config)
 
 	function self:apply(changedKey)
 		self.resolved = self:resolve()
-		local resolved = self.resolved
+		local r = self.resolved
 		local lib = self.library
 		if lib and type(lib.applyToAll) == "function" then
-			lib.applyToAll(function(instance) push(instance, resolved) end)
+			lib.applyToAll(function(inst) push(inst, r) end)
 		elseif lib and type(lib.instances) == "table" then
-			for _, instance in ipairs(lib.instances) do pcall(push, instance, resolved) end
+			for _, inst in ipairs(lib.instances) do pcall(push, inst, r) end
 		end
 		notify(changedKey)
-		return resolved
+		return r
 	end
 
 	function self:_persist()
@@ -417,18 +393,19 @@ function M.new(config)
 		end)
 	end
 
-	function self:get(key) return self.state[key] end
+	function self:get(k) return self.state[k] end
 	function self:snapshot() return copy(self.state) end
 	function self:themeList() return sortedKeys(self.themes) end
 	function self:styleList() return sortedKeys(self.styles) end
 	function self:fontList() return copy(self.fontNames) end
 
 	function self:set(key, value)
-		local ok, norm = normalize(key, value)
-		if not ok then return false, norm end
-		if self.state[key] == norm then return true end
-		self.state[key] = norm
+		local ok, n = normalize(key, value)
+		if not ok then return false, n end
+		if self.state[key] == n then return true end
+		self.state[key] = n
 		if key == "theme" then self.state.accent = nil end
+		if key == "style" then self.state.uiAlpha = nil end
 		self:apply(key)
 		self:_persist()
 		return true
@@ -436,16 +413,14 @@ function M.new(config)
 
 	function self:setMany(patch)
 		if type(patch) ~= "table" then return false end
-		local changed = nil
-		for key, value in pairs(patch) do
-			local ok, norm = normalize(key, value)
-			if ok and self.state[key] ~= norm then
-				self.state[key] = norm
-				changed = changed or key
-			end
+		local changed
+		for k, v in pairs(patch) do
+			local ok, n = normalize(k, v)
+			if ok and self.state[k] ~= n then self.state[k] = n; changed = changed or k end
 		end
 		if not changed then return false end
 		if patch.theme ~= nil then self.state.accent = nil end
+		if patch.style ~= nil then self.state.uiAlpha = nil end
 		self:apply(changed)
 		self:_persist()
 		return true
@@ -453,25 +428,25 @@ function M.new(config)
 
 	function self:clearAccent() return self:set("accent", nil) end
 	function self:clearStrokeColor() return self:set("strokeC", nil) end
+	function self:clearUiAlpha() return self:set("uiAlpha", nil) end
 
 	function self:reset()
 		self.state = copy(self.defaults)
 		if not self.themes[self.state.theme] then self.state.theme = sortedKeys(self.themes)[1] end
 		if not self.styles[self.state.style] then self.state.style = sortedKeys(self.styles)[1] end
 		if not self.fonts[self.state.font] then self.state.font = self.defaults.font end
-		self:apply("reset")
-		self:_persist()
+		self:apply("reset"); self:_persist()
 		return true
 	end
 
 	function self:registerTheme(id, def)
-		local norm = normalizeThemeDef(def)
-		if type(id) ~= "string" or id == "" or not norm then return false end
-		self.themes[id] = norm
+		local n = normalizeThemeDef(def)
+		if type(id) ~= "string" or id == "" or not n then return false end
+		self.themes[id] = n
 		local lib = self.library
 		if lib and type(lib.applyToAll) == "function" then
-			lib.applyToAll(function(instance)
-				if type(instance.registerTheme) == "function" then instance:registerTheme(id, norm) end
+			lib.applyToAll(function(inst)
+				if type(inst.registerTheme) == "function" then inst:registerTheme(id, n) end
 			end)
 		end
 		if self.state.theme == id then self:apply("theme") end
@@ -500,19 +475,17 @@ function M.new(config)
 		if type(fn) ~= "function" then return function() end end
 		self.subscribers[#self.subscribers + 1] = fn
 		return function()
-			local index = table.find(self.subscribers, fn)
-			if index then table.remove(self.subscribers, index) end
+			local i = table.find(self.subscribers, fn)
+			if i then table.remove(self.subscribers, i) end
 		end
 	end
 
 	function self:export()
 		return HS:JSONEncode({
-			module = M.name, version = M.version,
-			state = self.state,
-			resolved = {
-				themeId = self.resolved and self.resolved.themeId,
-				styleId = self.resolved and self.resolved.styleId,
-				glassLevel = self.resolved and self.resolved.glassLevel,
+			module = M.name, version = M.version, state = self.state,
+			resolved = self.resolved and {
+				themeId = self.resolved.themeId, styleId = self.resolved.styleId,
+				glassWarp = self.resolved.glassWarp, uiAlpha = self.resolved.uiAlpha,
 			},
 		})
 	end
@@ -520,9 +493,9 @@ function M.new(config)
 	function self:import(payload)
 		local data = payload
 		if type(payload) == "string" then
-			local ok, decoded = pcall(function() return HS:JSONDecode(payload) end)
+			local ok, d = pcall(function() return HS:JSONDecode(payload) end)
 			if not ok then return false, "bad_json" end
-			data = decoded
+			data = d
 		end
 		if type(data) ~= "table" then return false, "bad_payload" end
 		return self:setMany(type(data.state) == "table" and data.state or data)
