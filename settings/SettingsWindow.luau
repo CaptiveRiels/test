@@ -1,7 +1,7 @@
--- RLibrary · settings/SettingsWindow.luau · v1.1.0
+-- RLibrary · settings/SettingsWindow.luau · v1.2.0
 -- English settings window. Live apply, conditional rows, safe popups.
 
-local M = {version = "1.1.0", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.2.0", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
 	local ok, c = pcall(Color3.fromHex, (tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", "")))
@@ -49,11 +49,10 @@ function M.new(config)
 		return handle
 	end
 
-	local function styleChoices()
-		local list = S:styleList()
+	local function styleLabels()
 		local labels = {}
-		for _, id in ipairs(list) do labels[#labels + 1] = STYLE_LABEL[id] or id end
-		return labels, list
+		for _, id in ipairs(S:styleList()) do labels[#labels + 1] = STYLE_LABEL[id] or id end
+		return labels
 	end
 
 	local function styleToLabel(id) return STYLE_LABEL[id] or id end
@@ -68,26 +67,24 @@ function M.new(config)
 	A:section("Scheme & Theme")
 	reg("scheme", A:dropdown("Color Scheme", {"dark", "light"}, S.state.scheme,
 		function(v) put("scheme", v) end,
-		"Base palette mode applied to every window."))
+		"Dark keeps text white; light flips it to near-black."))
 
 	reg("theme", A:dropdown("Theme", S:themeList(), S.state.theme,
 		function(v) put("theme", v) end,
-		"Preset palette. Switching it clears the accent override."))
+		"Preset palette. Switching clears accent and text overrides."))
 
 	reg("accent", A:colorpicker("Accent Color", hexToRgb(S.resolved and S.resolved.accentHex),
 		function(c) put("accent", rgbToHex(c)) end,
-		"Overrides the theme accent across controls and highlights."),
+		"Highlights, fills and active states."),
 		function(_, r) return hexToRgb(r.accentHex) end)
 
-	local accentReset = A:button("Reset accent to theme", function()
+	extras.accentReset = A:button("Reset accent to theme", function()
 		S:clearAccent()
-		win:toast("Accent", "Override removed — theme accent restored")
+		win:toast("Accent", "Theme accent restored")
 	end)
-	extras.accentReset = accentReset
 
 	A:section("Surface")
-	local labels, ids = styleChoices()
-	reg("style", A:dropdown("Style", labels, styleToLabel(S.state.style),
+	reg("style", A:dropdown("Style", styleLabels(), styleToLabel(S.state.style),
 		function(v) put("style", labelToStyle(v)) end,
 		"Surface treatment for windows, sidebar and cards."),
 		function(state) return styleToLabel(state.style) end)
@@ -112,9 +109,9 @@ function M.new(config)
 
 	A:section("Shape & Border")
 	reg("radius", A:slider("Window Radius", 0, 24, S.state.radius,
-		function(v) put("radius", v) end, "Corner rounding of the window frame."))
+		function(v) put("radius", v) end, "Title bar and sidebar follow this curve."))
 	reg("btnRadius", A:slider("Control Radius", 0, 16, S.state.btnRadius,
-		function(v) put("btnRadius", v) end, "Corner rounding of cards, buttons and fields."))
+		function(v) put("btnRadius", v) end, "Cards, buttons, fields and popups."))
 	reg("strokeW", A:slider("Border Width", 0, 3, S.state.strokeW,
 		function(v) put("strokeW", v) end, "Outline thickness around the window."))
 	reg("strokeC", A:colorpicker("Border Color",
@@ -123,16 +120,34 @@ function M.new(config)
 		"Overrides the theme border color."),
 		function(state, r) return hexToRgb(state.strokeC or r.theme.colors.line) end)
 
-	local borderReset = A:button("Reset border to theme", function()
+	extras.borderReset = A:button("Reset border to theme", function()
 		S:clearStrokeColor()
-		win:toast("Border", "Override removed — theme border restored")
+		win:toast("Border", "Theme border restored")
 	end)
-	extras.borderReset = borderReset
 
 	A:section("Typography")
 	reg("font", A:dropdown("Font", S:fontList(), S.state.font,
 		function(v) put("font", v) end,
 		"Applies to every label, button and field."))
+
+	reg("textColor", A:colorpicker("Text Color",
+		hexToRgb(S.state.textColor or (S.resolved and S.resolved.accentHex and "FFFFFF")),
+		function(c) put("textColor", rgbToHex(c)) end,
+		"Leave on auto for white-on-dark and black-on-light."),
+		function(state) return hexToRgb(state.textColor or (S.state.scheme == "light" and "101418" or "FFFFFF")) end)
+
+	extras.textReset = A:button("Reset text color to auto", function()
+		S:clearTextColor()
+		win:toast("Text", "Automatic contrast restored")
+	end)
+
+	reg("textScale", A:slider("Text Size", 80, 130, S.state.textScale,
+		function(v) put("textScale", v) end, "Scales every label in percent."),
+		function(state) return state.textScale end)
+
+	reg("textOutline", A:toggle("Text Outline", S.state.textOutline,
+		function(v) put("textOutline", v) end,
+		"Adds a thin halo so text stays readable over glass."))
 
 	-- ═══════════ GENERAL ═══════════
 	local B = win:tab("General")
@@ -140,18 +155,17 @@ function M.new(config)
 	B:section("Behavior")
 	reg("toggleKey", B:keybind("Toggle Key", S.state.toggleKey,
 		function(v) put("toggleKey", v) end,
-		"Press to hide or show the main window. Esc cancels capture."))
+		"Hides or shows the main window. Esc cancels capture."))
 	reg("scale", B:slider("UI Scale", 70, 130, S.state.scale,
-		function(v) put("scale", v) end, "Overall size multiplier in percent."))
+		function(v) put("scale", v) end, "Overall window size in percent."))
 	reg("compact", B:dropdown("Compact Layout", {"auto", "on", "off"}, S.state.compact,
 		function(v) put("compact", v) end,
-		"Auto switches to a top tab bar on touch and narrow screens."))
+		"Auto uses a top tab bar on touch and narrow screens."))
 	reg("perfMode", B:toggle("Performance Mode", S.state.perfMode,
 		function(v) put("perfMode", v) end,
-		"Forces blur and animation off, and downgrades Liquid Glass."))
+		"Forces blur and animation off, downgrades Liquid Glass."))
 	reg("persist", B:toggle("Save Settings", S.state.persist,
-		function(v) put("persist", v) end,
-		"Keep these values between sessions."))
+		function(v) put("persist", v) end, "Keep these values between sessions."))
 
 	B:section("Window")
 	B:button("Recenter all windows", function()
@@ -162,7 +176,7 @@ function M.new(config)
 	end)
 	B:button("Reset everything to defaults", function()
 		S:reset()
-		win:toast("Reset", "All settings restored to defaults")
+		win:toast("Reset", "All settings restored")
 	end)
 
 	B:section("About")
@@ -177,7 +191,7 @@ function M.new(config)
 			win:toast("Diagnostics", "JSON copied to clipboard")
 		else
 			print(payload)
-			win:toast("Diagnostics", "No clipboard — printed to console")
+			win:toast("Diagnostics", "Printed to console")
 		end
 	end)
 	B:button("Close settings", function() win:hide() end)
@@ -198,6 +212,7 @@ function M.new(config)
 		if controls.uiAlpha then controls.uiAlpha.handle.setVisible(resolved.showAlpha) end
 		extras.accentReset.Visible = state.accent ~= nil
 		extras.borderReset.Visible = state.strokeC ~= nil
+		extras.textReset.Visible = state.textColor ~= nil
 		if changedKey == "theme" or changedKey == "scheme" or changedKey == "style" or changedKey == "reset" then
 			if win.closePopup then win:closePopup() end
 		end
@@ -229,7 +244,7 @@ function M.new(config)
 			if rec and rec.handle and rec.handle.setChoices then rec.handle.setChoices(list) end
 		end
 		choices("theme", S:themeList())
-		choices("style", (styleChoices()))
+		choices("style", styleLabels())
 		choices("font", S:fontList())
 		sync(S.state, S.resolved, "refresh")
 	end
