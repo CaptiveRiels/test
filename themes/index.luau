@@ -192,3 +192,7 @@ return {
 		},
 	},
 }
+
+return {
+	"christmas",
+}
