@@ -1,7 +1,7 @@
--- RLibrary · themes/christmas.luau · v2.0.0
--- Three-depth snowfall, warm bokeh, a sagging light garland, gold aurora pass.
--- Snow reads directly from assets/snowflake.png.
--- Every image falls back to a procedural circle if the file is missing.
+-- RLibrary · themes/christmas.luau · v2.1.0
+-- Three-depth snowfall, warm bokeh, a sagging light garland, scattered gold sparkles.
+-- Snow reads assets/snowflake.png; every other image is generated locally when absent.
+-- Sparkles use blink anchors because twinkle is a procedural-only layer.
 
 return {
 	name = "Christmas",
@@ -39,13 +39,19 @@ return {
 			spin = {0, 0}, opacity = 0.16, color = "FFD24A"},
 
 		-- fine embers rising
-		{kind = "float", image = "assets/ember.png", count = 8, size = {2, 4},
+		{kind = "float", image = "assets/ember.png", count = 8, size = {3, 6},
 			speed = {0.030, 0.065}, sway = 0.026, swaySpeed = {0.6, 1.3},
 			spin = {0, 0}, opacity = 0.48, color = "FFB347"},
 
-		-- gold sparkles in the upper field
-		{kind = "twinkle", image = "assets/star.png", count = 12, size = {4, 8},
-			speed = {0.9, 2.2}, opacity = 0.85, color = "FFD24A"},
+		-- gold sparkles, two interleaved rhythms
+		{kind = "blink", image = "assets/star.png", size = {6, 10},
+			anchors = {{0.12, 0.22}, {0.30, 0.62}, {0.48, 0.30},
+				{0.66, 0.70}, {0.84, 0.26}, {0.94, 0.58}},
+			pulse = 1.15, opacity = 0.88, color = "FFD24A"},
+		{kind = "blink", image = "assets/star.png", size = {5, 9},
+			anchors = {{0.20, 0.44}, {0.38, 0.18}, {0.56, 0.56},
+				{0.72, 0.34}, {0.88, 0.74}, {0.06, 0.66}},
+			pulse = 2.35, opacity = 0.80, color = "FFE9A0"},
 
 		-- garland: three interleaved colour runs along a sagging curve
 		{kind = "blink", image = "assets/bulb.png", size = {11, 14},
@@ -56,7 +62,7 @@ return {
 			pulse = 2.1, opacity = 0.95, color = "FFD24A"},
 		{kind = "blink", image = "assets/bulb.png", size = {11, 14},
 			anchors = {{0.26, 0.086}, {0.55, 0.099}, {0.84, 0.068}},
-			pulse = 1.3, opacity = 0.9, color = "2BD97F"},
+			pulse = 1.3, opacity = 0.90, color = "2BD97F"},
 
 		-- slow gold light pass
 		{kind = "sweep", speed = 0.055, opacity = 0.07, width = 0.62, color = "FFD24A"},
