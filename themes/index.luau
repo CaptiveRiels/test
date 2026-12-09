@@ -191,7 +191,6 @@ return {
 			good = "0E9A5C", warn = "A87000", bad = "D31E32", info = "1668C7",
 		},
 	},
-  }
 }
 
 
