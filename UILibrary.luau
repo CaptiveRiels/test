@@ -1,5 +1,5 @@
--- RLibrary · UILibrary.luau · v0.9.1
--- Universal UI kit. Rounded title/sidebar panels, RGB 0-255 picker, auto-contrast text.
+-- RLibrary · UILibrary.luau · v0.10.0
+-- Universal UI kit. Bold palettes, declarative theme FX, live export.
 -- local UI = loadstring(src)() ; local win = UI.new{...}
 
 local Players = game:GetService("Players")
@@ -10,13 +10,14 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.9.1", name = "RLibrary", instances = {}}
+local M = {version = "0.10.0", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
-		bg = "0F141A", side = "141B23", card = "1A222C",
-		line = "28333F", text = "FFFFFF", muted = "C3D0DA",
-		faint = "9AAAB8", accent = "45D6A6",
+		bg = "07100C", side = "0C1A14", card = "12241C",
+		line = "1E3A2C", text = "FFFFFF", muted = "B8D8C6",
+		faint = "8FB8A2", accent = "00E58A", accent2 = "00B3FF",
+		good = "00E58A", warn = "FFC53D", bad = "FF3B4E", info = "3DA5FF",
 	},
 	radius = 12,
 	buttonRadius = 6,
@@ -35,9 +36,9 @@ local BASE = {
 
 local THEMES = {
 	mint = {},
-	violet = {colors = {bg="12111A", side="171522", card="1E1B2B", line="2F2A41", text="F6F2FF", muted="CFC6E4", faint="ADA2C6", accent="A78BFA"}},
-	blue   = {colors = {bg="0D1219", side="111823", card="17202C", line="243040", text="F2F8FF", muted="C6D6E6", faint="A3B6C9", accent="60A5FA"}},
-	honey  = {colors = {bg="17130F", side="201A15", card="2A221B", line="4A3A2C", text="FFF8EE", muted="E0D0BB", faint="BFAA92", accent="FFB547"}},
+	violet = {colors = {bg="0B0714", side="130C22", card="1B1130", line="2E1C4E", text="FFFFFF", muted="D6C6F5", faint="B49CE8", accent="9D4BFF", accent2="FF3DCB"}},
+	blue   = {colors = {bg="05090F", side="0A1220", card="0F1B2E", line="1B3050", text="FFFFFF", muted="C2DCF5", faint="93B8DC", accent="2E9BFF", accent2="00E0FF"}},
+	honey  = {colors = {bg="120C04", side="1C1408", card="261C0C", line="40301A", text="FFFFFF", muted="EBD6B4", faint="C9AE83", accent="FFA300", accent2="FF5C00"}},
 }
 
 local STYLES = {
@@ -97,8 +98,7 @@ local function ensureLight(c, minLum)
 	local col = Color3.fromHSV(h, s, v)
 	local guard = 0
 	while luminance(col) < minLum and guard < 60 do
-		if v < 1 then v = math.min(1, v + 0.03)
-		else s = math.max(0, s - 0.04) end
+		if v < 1 then v = math.min(1, v + 0.03) else s = math.max(0, s - 0.04) end
 		col = Color3.fromHSV(h, s, v)
 		guard += 1
 	end
@@ -168,7 +168,30 @@ local function resolveStyle(value)
 	return style
 end
 
-M.resolveTheme, M.resolveStyle = resolveTheme, resolveStyle
+local function serialize(v, indent)
+	indent = indent or "\t"
+	local t = type(v)
+	if t == "string" then return string.format("%q", v) end
+	if t == "number" or t == "boolean" then return tostring(v) end
+	if typeof(v) == "EnumItem" then return tostring(v) end
+	if t ~= "table" then return "nil" end
+	local keys = {}
+	for k in pairs(v) do if type(k) == "string" then keys[#keys + 1] = k end end
+	table.sort(keys)
+	local isArray = #v > 0
+	local parts = {}
+	if isArray then
+		for i = 1, #v do parts[#parts + 1] = serialize(v[i], indent .. "\t") end
+		return "{ " .. table.concat(parts, ", ") .. " }"
+	end
+	for _, k in ipairs(keys) do
+		parts[#parts + 1] = indent .. "\t" .. k .. " = " .. serialize(v[k], indent .. "\t") .. ","
+	end
+	if #parts == 0 then return "{}" end
+	return "{\n" .. table.concat(parts, "\n") .. "\n" .. indent .. "}"
+end
+
+M.resolveTheme, M.resolveStyle, M.serialize = resolveTheme, resolveStyle, serialize
 M.luminance, M.ensureLight, M.ensureDark = luminance, ensureLight, ensureDark
 
 local function defaultParent()
@@ -191,6 +214,13 @@ end
 
 local function touchDevice()
 	return UIS.TouchEnabled and not UIS.KeyboardEnabled
+end
+
+local function rand(a, b) return a + math.random() * (b - a) end
+local function range(v, fallback)
+	if type(v) == "table" then return tonumber(v[1]) or fallback, tonumber(v[2]) or tonumber(v[1]) or fallback end
+	if type(v) == "number" then return v, v end
+	return fallback, fallback
 end
 
 -- ═══════════════ GLASS ═══════════════
@@ -415,6 +445,9 @@ function M.new(config)
 		glassWarp = math.clamp(tonumber(config.glassWarp) or 2, 0, 10),
 		textScale = math.clamp(tonumber(config.textScale) or 1, 0.8, 1.3),
 		textOutline = config.textOutline ~= false,
+		fxEnabled = config.fx ~= false,
+		fxIntensity = math.clamp(tonumber(config.fxIntensity) or 0.7, 0, 1),
+		fxSpeed = math.clamp(tonumber(config.fxSpeed) or 1, 0.25, 2),
 		compactMode = config.compact,
 		save = config.save == true,
 		file = config.file or "rlibrary-state.json",
@@ -800,6 +833,267 @@ function M.new(config)
 
 	updateBlur(); updateSheen()
 	self._styleSig = styleSig()
+
+	-- ═══════════════ THEME FX ENGINE ═══════════════
+	local function fxColor(spec)
+		return toColor(spec and spec.color) or theme.color3.accent
+	end
+
+	local function setAlpha(obj, alpha)
+		if obj:IsA("ImageLabel") then obj.ImageTransparency = 1 - alpha
+		elseif obj:IsA("TextLabel") then obj.TextTransparency = 1 - alpha
+		else obj.BackgroundTransparency = 1 - alpha end
+	end
+
+	local function makePumpkin(parentLayer, size, bodyCol, glowCol)
+		local holder = make("Frame", {
+			BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(size, size), ZIndex = 2,
+		}, parentLayer)
+		make("Frame", {
+			BackgroundColor3 = Color3.fromRGB(58, 132, 58), BorderSizePixel = 0,
+			Size = UDim2.new(0.13, 0, 0.22, 0), Position = UDim2.new(0.435, 0, 0.02, 0), ZIndex = 2,
+		}, holder)
+		local body = make("Frame", {
+			BackgroundColor3 = bodyCol, BorderSizePixel = 0,
+			Size = UDim2.new(0.94, 0, 0.76, 0), Position = UDim2.new(0.03, 0, 0.22, 0), ZIndex = 3,
+		}, holder)
+		make("UICorner", {CornerRadius = UDim.new(0.5, 0)}, body)
+		local glow = {}
+		for _, sx in ipairs({0.25, 0.6}) do
+			glow[#glow + 1] = make("Frame", {
+				BackgroundColor3 = glowCol, BorderSizePixel = 0, Rotation = 45,
+				Size = UDim2.new(0.17, 0, 0.17, 0), Position = UDim2.new(sx, 0, 0.42, 0), ZIndex = 4,
+			}, holder)
+		end
+		local mouth = make("Frame", {
+			BackgroundColor3 = glowCol, BorderSizePixel = 0,
+			Size = UDim2.new(0.44, 0, 0.11, 0), Position = UDim2.new(0.28, 0, 0.7, 0), ZIndex = 4,
+		}, holder)
+		make("UICorner", {CornerRadius = UDim.new(0, 2)}, mouth)
+		glow[#glow + 1] = mouth
+		return holder, glow
+	end
+
+	local function destroyFx()
+		if self._fxConn then self._fxConn:Disconnect(); self._fxConn = nil end
+		if self.fxLayer then self.fxLayer:Destroy(); self.fxLayer = nil end
+		self._fx = nil
+	end
+
+	local function buildFx()
+		destroyFx()
+		local fx = theme.fx
+		if type(fx) ~= "table" or type(fx.layers) ~= "table" or #fx.layers == 0 then return end
+
+		local layer = make("Frame", {
+			Name = "__RFx", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			ClipsDescendants = true, Active = false, ZIndex = 6,
+		}, self.win)
+		corner(layer, theme.radius, "win")
+		self.fxLayer = layer
+
+		local items = {}
+		for _, spec in ipairs(fx.layers) do
+			local kind = spec.kind
+			local sMin, sMax = range(spec.size, 5)
+			local o = math.clamp(tonumber(spec.opacity) or 0.5, 0, 1)
+			local col = fxColor(spec)
+
+			if kind == "fall" or kind == "float" then
+				local n = math.clamp(math.floor(tonumber(spec.count) or 16), 1, 90)
+				local vMin, vMax = range(spec.speed, 0.08)
+				local vSMin, vSMax = range(spec.swaySpeed, 0.9)
+				local rMin, rMax = range(spec.spin, 30)
+				for _ = 1, n do
+					local size = rand(sMin, sMax)
+					local obj
+					if spec.image then
+						obj = make("ImageLabel", {
+							BackgroundTransparency = 1, Image = spec.image, ImageColor3 = col,
+							ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit,
+							AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size), ZIndex = 1,
+						}, layer)
+					else
+						obj = make("Frame", {
+							BackgroundColor3 = col, BackgroundTransparency = 1, BorderSizePixel = 0,
+							AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size), ZIndex = 1,
+						}, layer)
+						make("UICorner", {CornerRadius = UDim.new(0.5, 0)}, obj)
+					end
+					items[#items + 1] = {
+						kind = kind, obj = obj, x = math.random(), y = math.random() * 1.2 - 0.1,
+						vy = rand(vMin, vMax), sway = tonumber(spec.sway) or 0.02,
+						swaySpeed = rand(vSMin, vSMax), phase = math.random() * 6.28,
+						spin = rand(rMin, rMax), rot = math.random() * 360,
+						base = o, follow = spec.color == nil,
+					}
+				end
+
+			elseif kind == "twinkle" then
+				local n = math.clamp(math.floor(tonumber(spec.count) or 20), 1, 120)
+				local pMin, pMax = range(spec.speed, 1.6)
+				for _ = 1, n do
+					local size = rand(sMin, sMax)
+					local obj = make("Frame", {
+						BackgroundColor3 = col, BackgroundTransparency = 1, BorderSizePixel = 0,
+						AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size),
+						Position = UDim2.fromScale(math.random(), math.random()), ZIndex = 1,
+					}, layer)
+					make("UICorner", {CornerRadius = UDim.new(0.5, 0)}, obj)
+					items[#items + 1] = {kind = "twinkle", obj = obj, speed = rand(pMin, pMax),
+						phase = math.random() * 6.28, base = o, follow = spec.color == nil}
+				end
+
+			elseif kind == "blink" then
+				local anchors = spec.anchors or {{0.12, 0.86}, {0.88, 0.88}}
+				for _, a in ipairs(anchors) do
+					local size = rand(sMin, sMax)
+					local obj
+					if spec.image then
+						obj = make("ImageLabel", {
+							BackgroundTransparency = 1, Image = spec.image, ImageColor3 = col,
+							ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit,
+							AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size),
+							Position = UDim2.fromScale(a[1], a[2]), ZIndex = 2,
+						}, layer)
+					else
+						obj = make("Frame", {
+							BackgroundColor3 = col, BackgroundTransparency = 1, BorderSizePixel = 0,
+							AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size),
+							Position = UDim2.fromScale(a[1], a[2]), ZIndex = 2,
+						}, layer)
+						make("UICorner", {CornerRadius = UDim.new(0.5, 0)}, obj)
+					end
+					items[#items + 1] = {kind = "blink", obj = obj, speed = tonumber(spec.pulse) or 1.5,
+						phase = math.random() * 6.28, base = o, follow = spec.color == nil}
+				end
+
+			elseif kind == "pumpkin" then
+				local anchors = spec.anchors or {{0.12, 0.88}, {0.88, 0.9}}
+				local glowCol = toColor(spec.glow) or theme.color3.warn
+				for _, a in ipairs(anchors) do
+					local size = rand(sMin, sMax)
+					local holder, glow = makePumpkin(layer, size, col, glowCol)
+					holder.Position = UDim2.fromScale(a[1], a[2])
+					items[#items + 1] = {kind = "pumpkin", obj = holder, glow = glow,
+						ax = a[1], ay = a[2], speed = tonumber(spec.pulse) or 1.4,
+						phase = math.random() * 6.28, base = o, body = col,
+						follow = spec.color == nil}
+				end
+
+			elseif kind == "sweep" then
+				local w = math.clamp(tonumber(spec.width) or 0.4, 0.1, 1)
+				local obj = make("Frame", {
+					BackgroundColor3 = col, BackgroundTransparency = 1, BorderSizePixel = 0,
+					Size = UDim2.fromScale(w, 1), Position = UDim2.fromScale(-w, 0), ZIndex = 1,
+				}, layer)
+				make("UIGradient", {
+					Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1),
+						NumberSequenceKeypoint.new(0.5, 0),
+						NumberSequenceKeypoint.new(1, 1),
+					}),
+				}, obj)
+				items[#items + 1] = {kind = "sweep", obj = obj, w = w, x = -w,
+					speed = tonumber(spec.speed) or 0.15, base = o, follow = spec.color == nil}
+
+			elseif kind == "glow" then
+				local obj = make("Frame", {
+					Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+					BorderSizePixel = 0, ZIndex = 1,
+				}, layer)
+				corner(obj, theme.radius, "win")
+				local st = make("UIStroke", {
+					Color = col, Thickness = tonumber(spec.thickness) or 2, Transparency = 1,
+					ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+				}, obj)
+				items[#items + 1] = {kind = "glow", obj = obj, stroke = st,
+					speed = tonumber(spec.pulse) or 0.7, phase = math.random() * 6.28,
+					base = o, follow = spec.color == nil}
+			end
+		end
+
+		self._fx = {items = items, t = 0}
+	end
+
+	local function stepFx(dt)
+		local fx = self._fx
+		local layer = self.fxLayer
+		if not fx or not layer or not layer.Parent then return end
+		if layer.AbsoluteSize.X < 2 or layer.AbsoluteSize.Y < 2 then return end
+		local sp = self.fxSpeed
+		fx.t += dt * sp
+		local inten = self.fxIntensity
+		for _, it in ipairs(fx.items) do
+			local obj = it.obj
+			if it.kind == "fall" or it.kind == "float" then
+				it.y += it.vy * dt * sp * (it.kind == "fall" and 1 or -1)
+				it.rot += it.spin * dt * sp
+				if it.kind == "fall" and it.y > 1.14 then it.y = -0.14; it.x = math.random() end
+				if it.kind == "float" and it.y < -0.14 then it.y = 1.14; it.x = math.random() end
+				local sway = math.sin(fx.t * it.swaySpeed + it.phase) * it.sway
+				obj.Position = UDim2.fromScale(it.x + sway, it.y)
+				obj.Rotation = it.rot
+				setAlpha(obj, it.base * inten)
+			elseif it.kind == "twinkle" then
+				local a = 0.25 + 0.75 * math.abs(math.sin(fx.t * it.speed + it.phase))
+				setAlpha(obj, it.base * inten * a)
+			elseif it.kind == "blink" then
+				local a = 0.3 + 0.7 * math.abs(math.sin(fx.t * it.speed + it.phase))
+				setAlpha(obj, it.base * inten * a)
+			elseif it.kind == "pumpkin" then
+				local pulse = 0.35 + 0.65 * math.abs(math.sin(fx.t * it.speed + it.phase))
+				for _, gp in ipairs(it.glow) do
+					gp.BackgroundTransparency = 1 - math.clamp(pulse * inten, 0, 1)
+				end
+				obj.Position = UDim2.fromScale(it.ax, it.ay + math.sin(fx.t * 0.8 + it.phase) * 0.008)
+				obj.Rotation = math.sin(fx.t * 0.6 + it.phase) * 4
+			elseif it.kind == "sweep" then
+				it.x += it.speed * dt * sp
+				if it.x > 1.05 then it.x = -it.w end
+				obj.Position = UDim2.fromScale(it.x, 0)
+				obj.BackgroundTransparency = 1 - it.base * inten
+			elseif it.kind == "glow" then
+				local a = 0.35 + 0.65 * math.abs(math.sin(fx.t * it.speed + it.phase))
+				it.stroke.Transparency = 1 - math.clamp(it.base * inten * a, 0, 1)
+			end
+		end
+	end
+
+	local function fxActive()
+		return self.fxEnabled and self.motion and self.fxIntensity > 0 and self._fx ~= nil
+	end
+
+	local function syncFx()
+		if not self.fxLayer then return end
+		local on = fxActive()
+		self.fxLayer.Visible = on
+		if on and not self._fxConn then
+			self._fxConn = RunService.Heartbeat:Connect(function(dt)
+				stepFx(math.min(dt, 0.05))
+			end)
+		elseif not on and self._fxConn then
+			self._fxConn:Disconnect(); self._fxConn = nil
+		end
+	end
+
+	local function recolorFx()
+		if not self._fx then return end
+		for _, it in ipairs(self._fx.items) do
+			if it.follow then
+				local c = theme.color3.accent
+				if it.kind == "pumpkin" then
+					it.body = c
+					for _, ch in ipairs(it.obj:GetChildren()) do
+						if ch:IsA("Frame") and ch.ZIndex == 3 then ch.BackgroundColor3 = c end
+					end
+				elseif it.obj:IsA("ImageLabel") then it.obj.ImageColor3 = c
+				elseif it.obj:IsA("Frame") then it.obj.BackgroundColor3 = c end
+				if it.stroke then it.stroke.Color = c end
+			end
+		end
+	end
 
 	-- ═══════════════ POPUPS ═══════════════
 	local function closePopup()
@@ -1517,6 +1811,15 @@ function M.new(config)
 		end
 		if self.blur then self.blur.Enabled = self.win.Visible end
 
+		local okSig, fxSig = pcall(function() return HS:JSONEncode(theme.fx or {}) end)
+		fxSig = okSig and fxSig or "none"
+		if fxSig ~= self._fxSig then
+			self._fxSig = fxSig
+			buildFx()
+		end
+		recolorFx()
+		syncFx()
+
 		if layout then layout() end
 
 		for _, tab in ipairs(self.tabs) do
@@ -1645,6 +1948,31 @@ function M.new(config)
 		return self.textOutline
 	end
 
+	function self:setFxEnabled(enabled)
+		self.fxEnabled = enabled == true
+		syncFx()
+		return self.fxEnabled
+	end
+
+	function self:setFxIntensity(percent)
+		local p = tonumber(percent)
+		if not p then return false end
+		self.fxIntensity = math.clamp(p, 0, 100) / 100
+		syncFx()
+		return self.fxIntensity * 100
+	end
+
+	function self:setFxSpeed(percent)
+		local p = tonumber(percent)
+		if not p then return false end
+		self.fxSpeed = math.clamp(p, 25, 200) / 100
+		return self.fxSpeed * 100
+	end
+
+	function self:hasFx()
+		return type(self.theme.fx) == "table" and type(self.theme.fx.layers) == "table" and #self.theme.fx.layers > 0
+	end
+
 	function self:setFont(fontEnum, boldEnum)
 		if typeof(fontEnum) ~= "EnumItem" then return false end
 		self.overrides.font = fontEnum
@@ -1673,7 +2001,12 @@ function M.new(config)
 		return true
 	end
 
-	function self:setMotion(v) self.motion = v == true; return self.motion end
+	function self:setMotion(v)
+		self.motion = v == true
+		syncFx()
+		return self.motion
+	end
+
 	function self:setBlur(v) self.blurEnabled = v == true; scheduleApply(); return self.blurEnabled end
 
 	function self:setScale(value)
@@ -1716,6 +2049,21 @@ function M.new(config)
 		return self
 	end
 
+	function self:exportTheme(displayName)
+		local t = self.theme
+		local palette = {}
+		for k, c in pairs(t.color3) do palette[k] = hexOf(c) end
+		local out = {
+			name = displayName or t.name or "Custom",
+			radius = t.radius,
+			buttonRadius = t.buttonRadius,
+			strokeWidth = t.strokeWidth,
+		}
+		if t.isDark then out.dark = palette else out.light = palette end
+		if type(t.fx) == "table" then out.fx = copy(t.fx) end
+		return "-- RLibrary theme · exported from Settings\nreturn " .. serialize(out, "") .. "\n"
+	end
+
 	local function updatePill()
 		self.pill.Visible = (not self.win.Visible) and (compact or touchDevice())
 	end
@@ -1737,6 +2085,7 @@ function M.new(config)
 	function self:destroy()
 		if not self.alive then return end
 		self.alive = false
+		destroyFx()
 		detachGlass(self.win)
 		for _, c in ipairs(self.connections) do pcall(function() c:Disconnect() end) end
 		if self.blur then self.blur:Destroy() end
