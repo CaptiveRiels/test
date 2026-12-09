@@ -1,5 +1,5 @@
--- RLibrary · UILibrary.luau · v0.10.0
--- Universal UI kit. Bold palettes, declarative theme FX, live export.
+-- RLibrary · UILibrary.luau · v0.10.1
+-- Universal UI kit. Bold palettes, declarative theme FX, synchronous structure + coalesced paint.
 -- local UI = loadstring(src)() ; local win = UI.new{...}
 
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.10.0", name = "RLibrary", instances = {}}
+local M = {version = "0.10.1", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -175,19 +175,19 @@ local function serialize(v, indent)
 	if t == "number" or t == "boolean" then return tostring(v) end
 	if typeof(v) == "EnumItem" then return tostring(v) end
 	if t ~= "table" then return "nil" end
-	local keys = {}
-	for k in pairs(v) do if type(k) == "string" then keys[#keys + 1] = k end end
-	table.sort(keys)
-	local isArray = #v > 0
-	local parts = {}
-	if isArray then
+	if #v > 0 then
+		local parts = {}
 		for i = 1, #v do parts[#parts + 1] = serialize(v[i], indent .. "\t") end
 		return "{ " .. table.concat(parts, ", ") .. " }"
 	end
+	local keys = {}
+	for k in pairs(v) do if type(k) == "string" then keys[#keys + 1] = k end end
+	table.sort(keys)
+	if #keys == 0 then return "{}" end
+	local parts = {}
 	for _, k in ipairs(keys) do
 		parts[#parts + 1] = indent .. "\t" .. k .. " = " .. serialize(v[k], indent .. "\t") .. ","
 	end
-	if #parts == 0 then return "{}" end
 	return "{\n" .. table.concat(parts, "\n") .. "\n" .. indent .. "}"
 end
 
@@ -430,6 +430,10 @@ function M.applyToAll(fn)
 			if not ok then warn("[RLibrary] applyToAll: " .. tostring(err)) end
 		end
 	end
+end
+
+function M.flushAll()
+	M.applyToAll(function(inst) if inst.flush then inst:flush() end end)
 end
 
 -- ═══════════════ WINDOW ═══════════════
@@ -836,7 +840,7 @@ function M.new(config)
 
 	-- ═══════════════ THEME FX ENGINE ═══════════════
 	local function fxColor(spec)
-		return toColor(spec and spec.color) or theme.color3.accent
+		return toColor(spec and spec.color) or self.theme.color3.accent
 	end
 
 	local function setAlpha(obj, alpha)
@@ -872,7 +876,7 @@ function M.new(config)
 		}, holder)
 		make("UICorner", {CornerRadius = UDim.new(0, 2)}, mouth)
 		glow[#glow + 1] = mouth
-		return holder, glow
+		return holder, glow, body
 	end
 
 	local function destroyFx()
@@ -883,14 +887,15 @@ function M.new(config)
 
 	local function buildFx()
 		destroyFx()
-		local fx = theme.fx
+		local th = self.theme
+		local fx = th.fx
 		if type(fx) ~= "table" or type(fx.layers) ~= "table" or #fx.layers == 0 then return end
 
 		local layer = make("Frame", {
 			Name = "__RFx", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 			ClipsDescendants = true, Active = false, ZIndex = 6,
 		}, self.win)
-		corner(layer, theme.radius, "win")
+		corner(layer, th.radius, "win")
 		self.fxLayer = layer
 
 		local items = {}
@@ -971,15 +976,14 @@ function M.new(config)
 
 			elseif kind == "pumpkin" then
 				local anchors = spec.anchors or {{0.12, 0.88}, {0.88, 0.9}}
-				local glowCol = toColor(spec.glow) or theme.color3.warn
+				local glowCol = toColor(spec.glow) or self.theme.color3.warn
 				for _, a in ipairs(anchors) do
 					local size = rand(sMin, sMax)
-					local holder, glow = makePumpkin(layer, size, col, glowCol)
+					local holder, glow, body = makePumpkin(layer, size, col, glowCol)
 					holder.Position = UDim2.fromScale(a[1], a[2])
-					items[#items + 1] = {kind = "pumpkin", obj = holder, glow = glow,
+					items[#items + 1] = {kind = "pumpkin", obj = holder, glow = glow, body = body,
 						ax = a[1], ay = a[2], speed = tonumber(spec.pulse) or 1.4,
-						phase = math.random() * 6.28, base = o, body = col,
-						follow = spec.color == nil}
+						phase = math.random() * 6.28, base = o, follow = spec.color == nil}
 				end
 
 			elseif kind == "sweep" then
@@ -1003,7 +1007,7 @@ function M.new(config)
 					Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 					BorderSizePixel = 0, ZIndex = 1,
 				}, layer)
-				corner(obj, theme.radius, "win")
+				corner(obj, self.theme.radius, "win")
 				local st = make("UIStroke", {
 					Color = col, Thickness = tonumber(spec.thickness) or 2, Transparency = 1,
 					ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
@@ -1080,19 +1084,28 @@ function M.new(config)
 
 	local function recolorFx()
 		if not self._fx then return end
+		local accent = self.theme.color3.accent
 		for _, it in ipairs(self._fx.items) do
 			if it.follow then
-				local c = theme.color3.accent
 				if it.kind == "pumpkin" then
-					it.body = c
-					for _, ch in ipairs(it.obj:GetChildren()) do
-						if ch:IsA("Frame") and ch.ZIndex == 3 then ch.BackgroundColor3 = c end
-					end
-				elseif it.obj:IsA("ImageLabel") then it.obj.ImageColor3 = c
-				elseif it.obj:IsA("Frame") then it.obj.BackgroundColor3 = c end
-				if it.stroke then it.stroke.Color = c end
+					if it.body then it.body.BackgroundColor3 = accent end
+				elseif it.obj:IsA("ImageLabel") then it.obj.ImageColor3 = accent
+				elseif it.obj:IsA("Frame") then it.obj.BackgroundColor3 = accent end
+				if it.stroke then it.stroke.Color = accent end
 			end
 		end
+	end
+
+	-- structural FX sync: runs immediately, never deferred
+	local function refreshFx()
+		local ok, sig = pcall(function() return HS:JSONEncode(self.theme.fx or {}) end)
+		sig = ok and sig or "none"
+		if sig ~= self._fxSig then
+			self._fxSig = sig
+			buildFx()
+		end
+		recolorFx()
+		syncFx()
 	end
 
 	-- ═══════════════ POPUPS ═══════════════
@@ -1811,14 +1824,7 @@ function M.new(config)
 		end
 		if self.blur then self.blur.Enabled = self.win.Visible end
 
-		local okSig, fxSig = pcall(function() return HS:JSONEncode(theme.fx or {}) end)
-		fxSig = okSig and fxSig or "none"
-		if fxSig ~= self._fxSig then
-			self._fxSig = fxSig
-			buildFx()
-		end
-		recolorFx()
-		syncFx()
+		refreshFx()
 
 		if layout then layout() end
 
@@ -1830,8 +1836,12 @@ function M.new(config)
 		self.nav.CanvasPosition = navMemo
 	end
 
+	-- Structure is synchronous; only the repaint is coalesced.
 	scheduleApply = function()
-		if self._applyQueued or not self.alive then return end
+		if not self.alive then return end
+		theme, style = self.theme, self.style
+		refreshFx()
+		if self._applyQueued then return end
 		self._applyQueued = true
 		task.defer(function()
 			self._applyQueued = false
@@ -1970,7 +1980,21 @@ function M.new(config)
 	end
 
 	function self:hasFx()
-		return type(self.theme.fx) == "table" and type(self.theme.fx.layers) == "table" and #self.theme.fx.layers > 0
+		local fx = self.theme.fx
+		return type(fx) == "table" and type(fx.layers) == "table" and #fx.layers > 0
+	end
+
+	function self:fxStats()
+		local fx = self.theme.fx
+		return {
+			declared = (type(fx) == "table" and type(fx.layers) == "table") and #fx.layers or 0,
+			items = self._fx and #self._fx.items or 0,
+			layer = self.fxLayer ~= nil,
+			active = fxActive(),
+			enabled = self.fxEnabled,
+			intensity = math.floor(self.fxIntensity * 100 + 0.5),
+			speed = math.floor(self.fxSpeed * 100 + 0.5),
+		}
 	end
 
 	function self:setFont(fontEnum, boldEnum)
@@ -2046,6 +2070,15 @@ function M.new(config)
 	function self:openSettings()
 		if type(self.onSettings) == "function" then run(self.onSettings)
 		else self:toast("Settings", "No handler installed") end
+		return self
+	end
+
+	function self:flush()
+		if not self.alive then return self end
+		if self._applyQueued then
+			self._applyQueued = false
+			applyVisuals()
+		end
 		return self
 	end
 
