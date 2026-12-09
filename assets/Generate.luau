@@ -1,0 +1,290 @@
+-- RLibrary · assets/Generate.luau · v1.0.0
+-- Procedural PNG writer. Produces RGBA particle art locally when a repo asset is absent.
+-- Pure Luau: PNG chunks + stored-deflate zlib. No external dependency.
+
+local Generate = {}
+
+local CRC = {}
+for n = 0, 255 do
+	local c = n
+	for _ = 1, 8 do
+		if bit32.band(c, 1) == 1 then
+			c = bit32.bxor(0xEDB88320, bit32.rshift(c, 1))
+		else
+			c = bit32.rshift(c, 1)
+		end
+	end
+	CRC[n] = c
+end
+
+local function crc32(buf)
+	local c = 0xFFFFFFFF
+	for i = 1, #buf do
+		c = bit32.bxor(CRC[bit32.band(bit32.bxor(c, buf[i]), 0xFF)], bit32.rshift(c, 8))
+	end
+	return bit32.bxor(c, 0xFFFFFFFF)
+end
+
+local function adler32(buf)
+	local a, b = 1, 0
+	for i = 1, #buf do
+		a = (a + buf[i]) % 65521
+		b = (b + a) % 65521
+	end
+	return bit32.bor(bit32.lshift(b, 16), a)
+end
+
+local function push32(out, v)
+	out[#out + 1] = bit32.band(bit32.rshift(v, 24), 0xFF)
+	out[#out + 1] = bit32.band(bit32.rshift(v, 16), 0xFF)
+	out[#out + 1] = bit32.band(bit32.rshift(v, 8), 0xFF)
+	out[#out + 1] = bit32.band(v, 0xFF)
+end
+
+local function chunk(out, kind, data)
+	push32(out, #data)
+	local body = {string.byte(kind, 1, 4)}
+	for i = 1, #data do body[#body + 1] = data[i] end
+	for i = 1, #body do out[#out + 1] = body[i] end
+	push32(out, crc32(body))
+end
+
+local function zlibStore(raw)
+	local out = {0x78, 0x01}
+	local n = #raw
+	local i = 1
+	while i <= n do
+		local len = math.min(65535, n - i + 1)
+		out[#out + 1] = (i + len - 1 >= n) and 1 or 0
+		out[#out + 1] = bit32.band(len, 0xFF)
+		out[#out + 1] = bit32.band(bit32.rshift(len, 8), 0xFF)
+		local nl = bit32.bxor(len, 0xFFFF)
+		out[#out + 1] = bit32.band(nl, 0xFF)
+		out[#out + 1] = bit32.band(bit32.rshift(nl, 8), 0xFF)
+		for j = 0, len - 1 do out[#out + 1] = raw[i + j] end
+		i += len
+	end
+	push32(out, adler32(raw))
+	return out
+end
+
+local function bytesToString(buf)
+	local parts, batch = {}, {}
+	for i = 1, #buf do
+		batch[#batch + 1] = buf[i]
+		if #batch >= 4096 then
+			parts[#parts + 1] = string.char(table.unpack(batch))
+			table.clear(batch)
+		end
+	end
+	if #batch > 0 then parts[#parts + 1] = string.char(table.unpack(batch)) end
+	return table.concat(parts)
+end
+
+local function encodePNG(size, alphaAt)
+	local raw = {}
+	for y = 0, size - 1 do
+		raw[#raw + 1] = 0
+		local ny = (y / (size - 1)) * 2 - 1
+		for x = 0, size - 1 do
+			local nx = (x / (size - 1)) * 2 - 1
+			local a = math.clamp(alphaAt(nx, ny), 0, 1)
+			local byte = math.floor(a * 255 + 0.5)
+			raw[#raw + 1] = 255
+			raw[#raw + 1] = 255
+			raw[#raw + 1] = 255
+			raw[#raw + 1] = byte
+		end
+	end
+
+	local out = {137, 80, 78, 71, 13, 10, 26, 10}
+	local ihdr = {}
+	push32(ihdr, size)
+	push32(ihdr, size)
+	ihdr[#ihdr + 1] = 8
+	ihdr[#ihdr + 1] = 6
+	ihdr[#ihdr + 1] = 0
+	ihdr[#ihdr + 1] = 0
+	ihdr[#ihdr + 1] = 0
+	chunk(out, "IHDR", ihdr)
+	chunk(out, "IDAT", zlibStore(raw))
+	chunk(out, "IEND", {})
+	return bytesToString(out)
+end
+
+local function segDist(px, py, ax, ay, bx, by)
+	local dx, dy = bx - ax, by - ay
+	local l2 = dx * dx + dy * dy
+	local t = 0
+	if l2 > 0 then
+		t = math.clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1)
+	end
+	local cx, cy = ax + t * dx, ay + t * dy
+	return math.sqrt((px - cx) ^ 2 + (py - cy) ^ 2)
+end
+
+local SHAPES = {
+	snowflake = {size = 64, alpha = function(nx, ny)
+		local reach, thick = 0.92, 0.048
+		local a = 0
+		for k = 0, 5 do
+			local ang = k * math.pi / 3
+			local ux, uy = math.cos(ang), math.sin(ang)
+			a = math.max(a, 1 - segDist(nx, ny, 0, 0, ux * reach, uy * reach) / thick)
+			for _, pos in ipairs({0.44, 0.70}) do
+				local bx, by = ux * pos * reach, uy * pos * reach
+				local blen = 0.24 * (1 - pos * 0.45)
+				for _, s in ipairs({-1, 1}) do
+					local ba = ang + s * math.pi / 3.4
+					local d = segDist(nx, ny, bx, by, bx + math.cos(ba) * blen, by + math.sin(ba) * blen)
+					a = math.max(a, 1 - d / (thick * 0.78))
+				end
+			end
+		end
+		a = math.max(a, 1 - math.sqrt(nx * nx + ny * ny) / (thick * 1.7))
+		return math.clamp(a, 0, 1)
+	end},
+
+	snowdot = {size = 32, alpha = function(nx, ny)
+		local r = math.sqrt(nx * nx + ny * ny)
+		return math.clamp((1 - r) ^ 2.2, 0, 1)
+	end},
+
+	bokeh = {size = 96, alpha = function(nx, ny)
+		local r = math.sqrt(nx * nx + ny * ny)
+		if r > 1 then return 0 end
+		local rim = math.exp(-((r - 0.86) / 0.10) ^ 2) * 0.50
+		local fill = (1 - r * r) * 0.22
+		return math.clamp(fill + rim, 0, 1)
+	end},
+
+	ember = {size = 24, alpha = function(nx, ny)
+		local r = math.sqrt(nx * nx + ny * ny)
+		return math.clamp((1 - r) ^ 1.6 * 0.85 + math.max(0, 1 - r * 4) ^ 2 * 0.6, 0, 1)
+	end},
+
+	star = {size = 32, alpha = function(nx, ny)
+		local r = math.sqrt(nx * nx + ny * ny)
+		local core = math.max(0, 1 - r * 3.2) ^ 2
+		local armH = math.max(0, 1 - math.abs(ny) * 11) * math.max(0, 1 - math.abs(nx)) ^ 2.2
+		local armV = math.max(0, 1 - math.abs(nx) * 11) * math.max(0, 1 - math.abs(ny)) ^ 2.2
+		return math.clamp(core + armH * 0.95 + armV * 0.95, 0, 1)
+	end},
+
+	bulb = {size = 32, alpha = function(nx, ny)
+		local d = math.sqrt(nx * nx + (ny - 0.14) ^ 2)
+		local body = math.clamp((0.62 - d) / 0.10, 0, 1) * 0.55
+		local core = math.clamp((0.26 - d) / 0.16, 0, 1)
+		local cap = (math.abs(nx) < 0.21 and ny > -0.96 and ny < -0.50) and 0.85 or 0
+		return math.clamp(math.max(body, core, cap), 0, 1)
+	end},
+
+	petal = {size = 48, alpha = function(nx, ny)
+		local qx, qy = nx * 1.15, (ny + 0.10) * 0.86
+		local r = math.sqrt(qx * qx + qy * qy)
+		local notch = math.max(0, 1 - math.abs(nx) * 5) * math.max(0, (ny + 0.55) * 2.2)
+		return math.clamp((1 - r) ^ 1.3 - notch * 0.9, 0, 1)
+	end},
+
+	leaf = {size = 48, alpha = function(nx, ny)
+		local rx, ry = nx * 0.80 + ny * 0.30, ny * 1.35 - nx * 0.18
+		local r = math.sqrt(rx * rx + ry * ry)
+		local vein = math.max(0, 1 - math.abs(rx) * 14) * 0.35
+		return math.clamp((1 - r) ^ 1.1 + vein, 0, 1)
+	end},
+}
+
+local function ensureFolder(path)
+	if type(makefolder) ~= "function" or type(isfolder) ~= "function" then return end
+	local dir = path:match("^(.*)/[^/]+$")
+	if not dir or dir == "" then return end
+	local acc = ""
+	for seg in dir:gmatch("[^/]+") do
+		acc = (acc == "") and seg or (acc .. "/" .. seg)
+		if not isfolder(acc) then pcall(makefolder, acc) end
+	end
+end
+
+function Generate.new(config)
+	config = config or {}
+	local self = {
+		dir = config.dir or "RLibrary/assets",
+		prefix = config.prefix or "gen_",
+		shapes = config.shapes or SHAPES,
+		scale = config.scale or 1,
+		report = {},
+	}
+	if self.dir ~= "" and not self.dir:match("/$") then self.dir ..= "/" end
+
+	local function log(id, status, detail)
+		self.report[#self.report + 1] = {id = id, status = status, detail = detail}
+	end
+
+	function self:has(basename)
+		local id = tostring(basename):match("^([^%.]+)")
+		return self.shapes[id] ~= nil
+	end
+
+	function self:pathFor(basename)
+		return self.dir .. self.prefix .. tostring(basename)
+	end
+
+	-- Writes the PNG only when it is missing. Returns a local path, or nil.
+	function self:ensure(basename)
+		local id = tostring(basename):match("^([^%.]+)")
+		local shape = self.shapes[id]
+		if not shape then
+			log(id, "no_shape", basename)
+			return nil
+		end
+		if type(writefile) ~= "function" or type(isfile) ~= "function" then
+			log(id, "no_filesystem", "writefile/isfile unavailable")
+			return nil
+		end
+
+		local path = self:pathFor(basename)
+		local ok, exists = pcall(isfile, path)
+		if ok and exists then
+			log(id, "generated_cache", path)
+			return path
+		end
+
+		local size = math.max(8, math.floor(shape.size * self.scale + 0.5))
+		local okEnc, body = pcall(encodePNG, size, shape.alpha)
+		if not okEnc or type(body) ~= "string" or #body < 32 then
+			log(id, "encode_failed", tostring(body))
+			return nil
+		end
+
+		ensureFolder(path)
+		local okWrite = pcall(writefile, path, body)
+		if not okWrite then
+			log(id, "write_failed", path)
+			return nil
+		end
+
+		log(id, "generated", path .. " (" .. size .. "px, " .. #body .. "B)")
+		return path
+	end
+
+	function self:invalidate()
+		if type(delfile) ~= "function" or type(isfile) ~= "function" then return 0 end
+		local removed = 0
+		for name in pairs(self.shapes) do
+			local path = self:pathFor(name .. ".png")
+			local ok, exists = pcall(isfile, path)
+			if ok and exists then
+				if pcall(delfile, path) then removed += 1 end
+			end
+		end
+		table.clear(self.report)
+		return removed
+	end
+
+	return self
+end
+
+Generate.SHAPES = SHAPES
+Generate.encodePNG = encodePNG
+
+return Generate
