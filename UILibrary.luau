@@ -1,5 +1,5 @@
--- RLibrary · UILibrary.luau · v0.10.2
--- Universal UI kit. Bold palettes, declarative theme FX, clean theme isolation.
+-- RLibrary · UILibrary.luau · v0.10.3
+-- Universal UI kit. Bold palettes, declarative theme FX, authored-palette export.
 -- local UI = loadstring(src)() ; local win = UI.new{...}
 
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.10.2", name = "RLibrary", instances = {}}
+local M = {version = "0.10.3", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -49,7 +49,6 @@ local STYLES = {
 
 M.BASE, M.THEMES, M.STYLES = BASE, THEMES, STYLES
 
--- keys that must be REPLACED wholesale, never deep-merged
 local REPLACE_KEYS = {
 	windowSize = true, fx = true, layers = true, anchors = true,
 	size = true, speed = true, spin = true, swaySpeed = true,
@@ -150,8 +149,6 @@ local function buildColor3(theme)
 	return theme
 end
 
--- A table without an explicit `base` is authoritative: seed from BASE only.
--- This stops one theme's fx/layout from bleeding into another.
 local function resolveTheme(value, themes)
 	themes = themes or THEMES
 	local theme
@@ -205,14 +202,21 @@ local function serialize(v, indent)
 	return "{\n" .. table.concat(parts, "\n") .. "\n" .. indent .. "}"
 end
 
+-- surfaces stay near-neutral; accents keep full chroma
 local PALETTE_MAP = {
-	bg = {v = 0.97, sf = 0.26, dv = 0.06}, side = {v = 0.93, sf = 0.32, dv = 0.10},
-	card = {v = 1.00, sf = 0.16, dv = 0.14}, line = {v = 0.80, sf = 0.38, dv = 0.24},
-	text = {v = 0.10, sf = 0.80, dv = 1.00}, muted = {v = 0.30, sf = 0.60, dv = 0.86},
-	faint = {v = 0.44, sf = 0.48, dv = 0.70},
-	accent = {v = 0.60, sf = 1.00, dv = 0.92}, accent2 = {v = 0.58, sf = 1.00, dv = 0.90},
-	good = {v = 0.55, sf = 1.00, dv = 0.88}, warn = {v = 0.62, sf = 1.00, dv = 0.92},
-	bad = {v = 0.55, sf = 1.00, dv = 0.90}, info = {v = 0.58, sf = 1.00, dv = 0.90},
+	bg      = {v = 0.980, sf = 0.06, dv = 0.055},
+	side    = {v = 0.945, sf = 0.09, dv = 0.095},
+	card    = {v = 1.000, sf = 0.02, dv = 0.135},
+	line    = {v = 0.865, sf = 0.16, dv = 0.235},
+	text    = {v = 0.100, sf = 0.80, dv = 1.000},
+	muted   = {v = 0.320, sf = 0.55, dv = 0.860},
+	faint   = {v = 0.460, sf = 0.42, dv = 0.700},
+	accent  = {v = 0.800, sf = 1.00, dv = 0.950},
+	accent2 = {v = 0.780, sf = 0.95, dv = 0.920},
+	good    = {v = 0.720, sf = 1.00, dv = 0.880},
+	warn    = {v = 0.760, sf = 1.00, dv = 0.920},
+	bad     = {v = 0.740, sf = 1.00, dv = 0.900},
+	info    = {v = 0.760, sf = 1.00, dv = 0.900},
 }
 
 local function derivePalette(colors, toLight)
@@ -238,9 +242,16 @@ local function derivePalette(colors, toLight)
 	return out
 end
 
+local function normalizePalette(palette)
+	local tmp = applyContrast(buildColor3({colors = copy(palette)}))
+	local out = {}
+	for k, c in pairs(tmp.color3) do out[k] = hexOf(c) end
+	return out
+end
+
 M.resolveTheme, M.resolveStyle, M.serialize = resolveTheme, resolveStyle, serialize
 M.luminance, M.ensureLight, M.ensureDark = luminance, ensureLight, ensureDark
-M.derivePalette = derivePalette
+M.derivePalette, M.normalizePalette = derivePalette, normalizePalette
 
 local function defaultParent()
 	if type(gethui) == "function" then
@@ -2128,24 +2139,56 @@ function M.new(config)
 		return self
 	end
 
+	-- Prefer the registry's hand-authored opposite palette; derive only as fallback.
 	function self:exportTheme(displayName)
 		local t = self.theme
 		local palette = {}
 		for k, c in pairs(t.color3) do palette[k] = hexOf(c) end
+
 		local out = {
 			name = displayName or t.name or "Custom",
 			radius = t.radius,
 			buttonRadius = t.buttonRadius,
 			strokeWidth = t.strokeWidth,
 		}
+
+		local def = type(t.id) == "string" and self.themes[t.id] or nil
+		local authored = nil
+		if type(def) == "table" then
+			if t.isDark then
+				local src = def.light
+				if type(src) == "table" then authored = src.colors or src end
+			else
+				local src = def.dark
+				if type(src) == "table" then authored = src.colors or src
+				elseif type(def.colors) == "table" then authored = def.colors end
+			end
+		end
+
+		local derived = derivePalette(palette, t.isDark)
+		local opposite = {}
+		if type(authored) == "table" and next(authored) ~= nil then
+			for k, v in pairs(authored) do
+				local c = toColor(v)
+				opposite[k] = c and hexOf(c) or v
+			end
+			for k, v in pairs(derived) do
+				if opposite[k] == nil then opposite[k] = v end
+			end
+		else
+			opposite = derived
+		end
+		opposite = normalizePalette(opposite)
+
 		if t.isDark then
 			out.dark = palette
-			out.light = derivePalette(palette, true)
+			out.light = opposite
 		else
 			out.light = palette
-			out.dark = derivePalette(palette, false)
+			out.dark = opposite
 		end
 		if type(t.fx) == "table" then out.fx = copy(t.fx) end
+
 		return "-- RLibrary theme · exported from Settings\nreturn " .. serialize(out, "") .. "\n"
 	end
 
