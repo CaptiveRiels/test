@@ -1,6 +1,7 @@
--- RLibrary · UILibrary.luau · v0.10.4
--- Universal UI kit. Bold palettes, declarative theme FX, normalized theme defs.
--- local UI = loadstring(src)() ; local win = UI.new{...}
+-- RLibrary · UILibrary.luau · v0.11.0
+-- Adds: window open/close animation (CanvasGroup), theme gradients, tab/button/section icons.
+-- Open/close animation respects the existing "Animations" toggle and Performance Mode.
+-- Icons accept rbxassetid:// directly, or asset://… when config.resolveAsset is provided.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,7 +11,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.10.4", name = "RLibrary", instances = {}}
+local M = {version = "0.11.0", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -149,7 +150,25 @@ local function buildColor3(theme)
 	return theme
 end
 
--- Accepts both registry shape (dark/light) and internal shape (colors/light.colors).
+local function colorSequence(hexList)
+	local keys = {}
+	local n = #hexList
+	for i, hex in ipairs(hexList) do
+		local c = toColor(hex) or Color3.new(1, 1, 1)
+		keys[#keys + 1] = ColorSequenceKeypoint.new((i - 1) / math.max(1, n - 1), c)
+	end
+	return ColorSequence.new(keys)
+end
+
+local function transparencySequence(stops)
+	local keys = {}
+	local n = #stops
+	for i, t in ipairs(stops) do
+		keys[#keys + 1] = NumberSequenceKeypoint.new((i - 1) / math.max(1, n - 1), math.clamp(tonumber(t) or 0, 0, 1))
+	end
+	return NumberSequence.new(keys)
+end
+
 local function normalizeThemeDef(def)
 	if type(def) ~= "table" then return nil end
 	local out = copy(def)
@@ -522,10 +541,11 @@ function M.new(config)
 
 	local self = {
 		tabs = {}, tabMap = {}, connections = {},
-		labels = {}, tints = {}, corners = {},
+		labels = {}, tints = {}, corners = {}, icons = {},
 		handles = {}, flags = {}, alive = true,
 		blurEnabled = config.blur ~= false,
 		motion = config.motion ~= false,
+		openAnim = config.openAnimation ~= false,
 		glassWarp = math.clamp(tonumber(config.glassWarp) or 2, 0, 10),
 		textScale = math.clamp(tonumber(config.textScale) or 1, 0.8, 1.3),
 		textOutline = config.textOutline ~= false,
@@ -533,6 +553,8 @@ function M.new(config)
 		fxIntensity = math.clamp(tonumber(config.fxIntensity) or 0.7, 0, 1),
 		fxSpeed = math.clamp(tonumber(config.fxSpeed) or 1, 0.25, 2),
 		compactMode = config.compact,
+		resolveAsset = config.resolveAsset,
+		gradientOverride = nil,
 		save = config.save == true,
 		file = config.file or "rlibrary-state.json",
 		themes = {},
@@ -660,6 +682,26 @@ function M.new(config)
 		return item
 	end
 
+	-- icon: rbxassetid directly, or asset://… via config.resolveAsset
+	local function icon(source, size, colorKey, parent, track)
+		if not source then return nil end
+		local img = source
+		if type(self.resolveAsset) == "function" then
+			local ok, r = pcall(self.resolveAsset, source)
+			if ok and type(r) == "string" and r ~= "" then img = r else return nil end
+		end
+		if type(img) ~= "string" or img == "" then return nil end
+		local item = make("ImageLabel", {
+			BackgroundTransparency = 1, Image = img, ScaleType = Enum.ScaleType.Fit,
+			Size = UDim2.fromOffset(size, size),
+			ImageColor3 = theme.color3[colorKey or "muted"],
+		}, parent)
+		if track then
+			self.icons[#self.icons + 1] = {item = item, color = colorKey or "muted"}
+		end
+		return item
+	end
+
 	local function run(fn, ...)
 		if type(fn) ~= "function" then return end
 		local ok, err = pcall(fn, ...)
@@ -672,6 +714,24 @@ function M.new(config)
 			return nil
 		end
 		local t = Tween:Create(item, info, props)
+		t:Play()
+		return t
+	end
+
+	local function animTween(item, info, props, onDone)
+		if not self.motion or not self.alive then
+			for k, v in pairs(props) do pcall(function() item[k] = v end) end
+			if onDone then onDone() end
+			return nil
+		end
+		local t = Tween:Create(item, info, props)
+		if onDone then
+			local conn
+			conn = t.Completed:Connect(function()
+				conn:Disconnect()
+				if self.alive then onDone() end
+			end)
+		end
 		t:Play()
 		return t
 	end
@@ -755,10 +815,12 @@ function M.new(config)
 		DisplayOrder = config.displayOrder or 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, parent)
 
-	self.win = make("Frame", {
+	-- CanvasGroup so the whole window can fade via GroupTransparency
+	self.win = make("CanvasGroup", {
 		Name = "Window", Size = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2]),
 		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = theme.color3.bg, BackgroundTransparency = style.window,
+		GroupTransparency = 0,
 		BorderSizePixel = 0, Active = true, ClipsDescendants = true, ZIndex = 2,
 	}, self.gui)
 	corner(self.win, theme.radius, "win")
@@ -782,6 +844,14 @@ function M.new(config)
 		UDim2.new(1, -170, 0, 22), UDim2.fromOffset(16, 6), theme.typography.title, "text", true)
 	self.subtitle = label(self.bar, config.subtitle or "universal · minimal · fast",
 		UDim2.new(1, -170, 0, 16), UDim2.fromOffset(16, 27), theme.typography.subtitle, "faint")
+
+	if config.titleIcon then
+		local tic = icon(config.titleIcon, 20, "accent", self.bar, true)
+		if tic then
+			tic.AnchorPoint = Vector2.new(1, 0.5)
+			tic.Position = UDim2.new(0, 40, 0.5, 0)
+		end
+	end
 
 	local function barButton(text, offset)
 		local b = make("TextButton", {
@@ -1221,9 +1291,10 @@ function M.new(config)
 	end)
 
 	-- ═══════════════ TABS ═══════════════
-	function self:tab(name)
+	function self:tab(name, opts)
 		assert(type(name) == "string" and name ~= "", "Tab name must be a non-empty string")
 		assert(not self.tabMap[name], "Duplicate tab: " .. name)
+		opts = opts or {}
 
 		local page = make("ScrollingFrame", {
 			Name = name, Size = UDim2.fromScale(1, 1), Visible = false,
@@ -1238,6 +1309,7 @@ function M.new(config)
 		}, page)
 		local lay = make("UIListLayout", {Padding = UDim.new(0, theme.spacing), SortOrder = Enum.SortOrder.LayoutOrder}, page)
 
+		local hasIcon = opts.icon ~= nil
 		local navBtn = make("TextButton", {
 			Name = name, Size = UDim2.new(1, 0, 0, theme.navHeight),
 			BackgroundColor3 = theme.color3.side, BackgroundTransparency = style.sidebar,
@@ -1246,9 +1318,16 @@ function M.new(config)
 			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd,
 			AutoButtonColor = true, LayoutOrder = #self.tabs + 1,
 		}, self.nav)
-		make("UIPadding", {PaddingLeft = UDim.new(0, 10)}, navBtn)
+		make("UIPadding", {PaddingLeft = UDim.new(0, hasIcon and 36 or 10)}, navBtn)
 		corner(navBtn, theme.buttonRadius, "btn")
-		self.labels[#self.labels + 1] = {item = navBtn, color = "muted", bold = false, size = theme.typography.body}
+		local iconNav = nil
+		if hasIcon then
+			iconNav = icon(opts.icon, 18, "muted", navBtn, false)
+			if iconNav then
+				iconNav.AnchorPoint = Vector2.new(0, 0.5)
+				iconNav.Position = UDim2.new(0, 10, 0.5, 0)
+			end
+		end
 
 		local tabBtn = make("TextButton", {
 			Name = name, Size = UDim2.fromOffset(0, 32), AutomaticSize = Enum.AutomaticSize.X,
@@ -1257,14 +1336,35 @@ function M.new(config)
 			Font = theme.font, TextColor3 = theme.color3.muted,
 			AutoButtonColor = true, LayoutOrder = #self.tabs + 1,
 		}, self.tabBar)
-		make("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14)}, tabBtn)
+		make("UIPadding", {
+			PaddingLeft = UDim.new(0, hasIcon and 34 or 14), PaddingRight = UDim.new(0, 14),
+		}, tabBtn)
 		corner(tabBtn, theme.buttonRadius, "btn")
-		self.labels[#self.labels + 1] = {item = tabBtn, color = "muted", bold = false, size = theme.typography.body}
+		local iconBar = nil
+		if hasIcon and iconNav then
+			iconBar = icon(opts.icon, 16, "muted", tabBtn, false)
+			if iconBar then
+				iconBar.AnchorPoint = Vector2.new(0, 0.5)
+				iconBar.Position = UDim2.new(0, 12, 0.5, 0)
+			end
+		end
 
-		local tab = {name = name, page = page, nav = navBtn, tabBtn = tabBtn, pad = pad, layout = lay}
+		local tab = {name = name, page = page, nav = navBtn, tabBtn = tabBtn,
+			pad = pad, layout = lay, iconNav = iconNav, iconBar = iconBar}
 
-		tab.section = function(_, text)
-			return label(page, text, UDim2.new(1, 0, 0, 24), UDim2.new(), 13, "text", true)
+		tab.section = function(_, text, sopts)
+			sopts = sopts or {}
+			local wrap = make("Frame", {
+				Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1,
+			}, page)
+			local sIcon = sopts.icon and icon(sopts.icon, 16, "accent", wrap, true) or nil
+			if sIcon then
+				sIcon.AnchorPoint = Vector2.new(0, 0.5)
+				sIcon.Position = UDim2.new(0, 0, 0.5, 0)
+			end
+			label(wrap, text, UDim2.new(1, sIcon and -22 or 0, 0, 24),
+				UDim2.fromOffset(sIcon and 22 or 0, 0), 13, "text", true)
+			return wrap
 		end
 		tab.label = function(_, text)
 			return label(page, text, UDim2.new(1, 0, 0, 18), UDim2.new(), theme.typography.body, "muted")
@@ -1355,7 +1455,8 @@ function M.new(config)
 			return handle
 		end
 
-		tab.button = function(_, text, callback)
+		tab.button = function(_, text, callback, bopts)
+			bopts = bopts or {}
 			local b = make("TextButton", {
 				Size = UDim2.new(1, 0, 0, 38), Text = text, TextSize = theme.typography.body,
 				Font = theme.font, BorderSizePixel = 0, AutoButtonColor = true,
@@ -1363,6 +1464,13 @@ function M.new(config)
 			corner(b, theme.buttonRadius + 2, "btn", 2)
 			tint(b, "BackgroundColor3", "card", "card")
 			self.labels[#self.labels + 1] = {item = b, color = "text", bold = false, size = theme.typography.body}
+			if bopts.icon then
+				local bic = icon(bopts.icon, 16, "text", b, true)
+				if bic then
+					bic.AnchorPoint = Vector2.new(0, 0.5)
+					bic.Position = UDim2.new(0, 12, 0.5, 0)
+				end
+			end
 			connect(b.Activated, function() run(callback) end)
 			return b
 		end
@@ -1732,6 +1840,9 @@ function M.new(config)
 			tab.nav.TextColor3 = on and self.theme.color3.accent or self.theme.color3.muted
 			tab.tabBtn.BackgroundColor3 = on and self.theme.color3.card or self.theme.color3.side
 			tab.tabBtn.TextColor3 = on and self.theme.color3.accent or self.theme.color3.muted
+			local ic = on and self.theme.color3.accent or self.theme.color3.muted
+			if tab.iconNav then tab.iconNav.ImageColor3 = ic end
+			if tab.iconBar then tab.iconBar.ImageColor3 = ic end
 		end
 		self.selected = target
 		if not keepScroll then target.page.CanvasPosition = Vector2.zero end
@@ -1789,10 +1900,25 @@ function M.new(config)
 		for _, tab in ipairs(self.tabs) do scrollMemo[tab.name] = tab.page.CanvasPosition end
 		local navMemo = self.nav.CanvasPosition
 
-		prune(self.labels); prune(self.tints); prune(self.corners)
+		prune(self.labels); prune(self.tints); prune(self.corners); prune(self.icons)
 
-		self.win.BackgroundColor3 = theme.color3.bg
+		-- gradient (theme.gradient or runtime override)
+		local grad = (self.gradientOverride == false) and nil or (self.gradientOverride or theme.gradient)
+		if grad and type(grad.colors) == "table" and #grad.colors >= 2 then
+			if not self.winGradient then
+				self.winGradient = make("UIGradient", {}, self.win)
+			end
+			self.winGradient.Rotation = tonumber(grad.rotation) or 90
+			self.winGradient.Color = colorSequence(grad.colors)
+			self.winGradient.Transparency = (type(grad.transparency) == "table" and #grad.transparency >= 2)
+				and transparencySequence(grad.transparency) or NumberSequence.new(0)
+			self.win.BackgroundColor3 = Color3.new(1, 1, 1)
+		else
+			if self.winGradient then self.winGradient:Destroy(); self.winGradient = nil end
+			self.win.BackgroundColor3 = theme.color3.bg
+		end
 		self.win.BackgroundTransparency = style.window
+
 		if not minimized then
 			local want = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2])
 			if self.win.Size ~= want then
@@ -1852,6 +1978,9 @@ function M.new(config)
 			rec.item.TextSize = math.max(8, math.floor((rec.size or 11) * ts + 0.5))
 			rec.item.TextStrokeTransparency = strokeT
 			rec.item.TextStrokeColor3 = theme.isDark and Color3.new(0, 0, 0) or Color3.new(1, 1, 1)
+		end
+		for _, rec in ipairs(self.icons) do
+			rec.item.ImageColor3 = theme.color3[rec.color] or theme.color3.muted
 		end
 		self.title.TextSize = math.floor(theme.typography.title * ts + 0.5)
 		self.subtitle.TextSize = math.floor(theme.typography.subtitle * ts + 0.5)
@@ -1962,6 +2091,16 @@ function M.new(config)
 		end
 		scheduleApply()
 		return self.style
+	end
+
+	function self:setGradient(colors, rotation)
+		if colors == nil or colors == false then
+			self.gradientOverride = (colors == false) and false or nil
+		else
+			self.gradientOverride = {colors = colors, rotation = rotation or 90}
+		end
+		scheduleApply()
+		return self.gradientOverride
 	end
 
 	function self:setUiAlpha(percent)
@@ -2112,6 +2251,11 @@ function M.new(config)
 		return self.motion
 	end
 
+	function self:setOpenAnimation(enabled)
+		self.openAnim = enabled == true
+		return self.openAnim
+	end
+
 	function self:setBlur(v) self.blurEnabled = v == true; scheduleApply(); return self.blurEnabled end
 
 	function self:setScale(value)
@@ -2175,6 +2319,9 @@ function M.new(config)
 			strokeWidth = t.strokeWidth,
 		}
 
+		local grad = (self.gradientOverride == false) and nil or (self.gradientOverride or t.gradient)
+		if grad then out.gradient = copy(grad) end
+
 		local def = type(t.id) == "string" and self.themes[t.id] or nil
 		local authored = nil
 		if type(def) == "table" then
@@ -2220,17 +2367,55 @@ function M.new(config)
 	end
 
 	function self:show()
+		if not self.alive then return self end
+		if self.win.Visible and not self._hiding then return self end
+		self._hiding = nil
 		self.win.Visible = true
 		if self.blur then self.blur.Enabled = true end
 		updatePill()
 		if keepInside then keepInside() end
+		if self.motion and self.openAnim then
+			self._animating = true
+			self.win.GroupTransparency = 1
+			self.scale.Scale = (self._baseScale or 1) * 0.92
+			animTween(self.win, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+				{GroupTransparency = 0})
+			animTween(self.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{Scale = self._baseScale or 1}, function()
+					self._animating = false
+				end)
+		else
+			self.win.GroupTransparency = 0
+			self._animating = false
+		end
+		return self
 	end
 
 	function self:hide()
-		self.win.Visible = false
-		if self.blur then self.blur.Enabled = false end
+		if not self.alive then return self end
+		if not self.win.Visible then return self end
 		closePopup()
-		updatePill()
+		if self.motion and self.openAnim then
+			self._hiding = true
+			self._animating = true
+			animTween(self.scale, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+				{Scale = (self._baseScale or 1) * 0.94})
+			animTween(self.win, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+				{GroupTransparency = 1}, function()
+					self._animating = false
+					self._hiding = nil
+					self.win.Visible = false
+					self.win.GroupTransparency = 0
+					if self.blur then self.blur.Enabled = false end
+					updatePill()
+				end)
+		else
+			self.win.Visible = false
+			self.win.GroupTransparency = 0
+			if self.blur then self.blur.Enabled = false end
+			updatePill()
+		end
+		return self
 	end
 
 	function self:destroy()
@@ -2369,7 +2554,10 @@ function M.new(config)
 			local w, h = self.theme.windowSize[1], self.theme.windowSize[2]
 			local inset = safeInset()
 			local fit = math.max(0.4, math.min(1, (vp.X - 20) / w, (vp.Y - inset.Y - 28) / h))
-			self.scale.Scale = math.clamp(fit * self.userScale, 0.3, 2)
+			self._baseScale = math.clamp(fit * self.userScale, 0.3, 2)
+			if not self._animating then
+				self.scale.Scale = self._baseScale
+			end
 		end
 		keepInside()
 		updatePill()
@@ -2377,6 +2565,19 @@ function M.new(config)
 
 	applyVisuals()
 	layout()
+
+	-- intro pop on first open
+	if self.motion and self.openAnim and config.intro ~= false then
+		self.win.GroupTransparency = 1
+		self.scale.Scale = (self._baseScale or 1) * 0.92
+		self._animating = true
+		animTween(self.win, TweenInfo.new(0.20, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{GroupTransparency = 0})
+		animTween(self.scale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			{Scale = self._baseScale or 1}, function()
+				self._animating = false
+			end)
+	end
 
 	local camera = workspace.CurrentCamera
 	if camera then connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
