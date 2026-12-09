@@ -1,5 +1,5 @@
--- RLibrary · UILibrary.luau · v0.10.3
--- Universal UI kit. Bold palettes, declarative theme FX, authored-palette export.
+-- RLibrary · UILibrary.luau · v0.10.4
+-- Universal UI kit. Bold palettes, declarative theme FX, normalized theme defs.
 -- local UI = loadstring(src)() ; local win = UI.new{...}
 
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.10.3", name = "RLibrary", instances = {}}
+local M = {version = "0.10.4", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -149,14 +149,35 @@ local function buildColor3(theme)
 	return theme
 end
 
+-- Accepts both registry shape (dark/light) and internal shape (colors/light.colors).
+local function normalizeThemeDef(def)
+	if type(def) ~= "table" then return nil end
+	local out = copy(def)
+	local dark = def.colors or def.dark
+	out.colors = type(dark) == "table" and copy(dark) or {}
+	if type(def.light) == "table" then
+		out.light = {colors = copy(def.light.colors or def.light)}
+	end
+	out.dark = nil
+	return out
+end
+
+local function themeDef(themes, name)
+	local def = themes and themes[name]
+	if type(def) == "table" and def.dark ~= nil and def.colors == nil then
+		return normalizeThemeDef(def)
+	end
+	return def
+end
+
 local function resolveTheme(value, themes)
 	themes = themes or THEMES
 	local theme
 	if type(value) == "table" then
 		local base = type(value.base) == "string" and themes[value.base] and value.base or nil
 		theme = copy(BASE)
-		if base then merge(theme, themes[base]) end
-		local def = base and themes[base]
+		local def = base and themeDef(themes, base)
+		if def then merge(theme, def) end
 		if value.scheme == "light" and type(def) == "table" and type(def.light) == "table" then
 			merge(theme, def.light)
 		end
@@ -166,7 +187,7 @@ local function resolveTheme(value, themes)
 	else
 		local name = type(value) == "string" and value or "mint"
 		if not themes[name] then name = "mint" end
-		theme = merge(copy(BASE), themes[name])
+		theme = merge(copy(BASE), themeDef(themes, name) or {})
 	end
 	return applyContrast(buildColor3(theme))
 end
@@ -202,7 +223,6 @@ local function serialize(v, indent)
 	return "{\n" .. table.concat(parts, "\n") .. "\n" .. indent .. "}"
 end
 
--- surfaces stay near-neutral; accents keep full chroma
 local PALETTE_MAP = {
 	bg      = {v = 0.980, sf = 0.06, dv = 0.055},
 	side    = {v = 0.945, sf = 0.09, dv = 0.095},
@@ -252,6 +272,7 @@ end
 M.resolveTheme, M.resolveStyle, M.serialize = resolveTheme, resolveStyle, serialize
 M.luminance, M.ensureLight, M.ensureDark = luminance, ensureLight, ensureDark
 M.derivePalette, M.normalizePalette = derivePalette, normalizePalette
+M.normalizeThemeDef = normalizeThemeDef
 
 local function defaultParent()
 	if type(gethui) == "function" then
@@ -533,9 +554,12 @@ function M.new(config)
 		self.glassWarp = math.clamp(tonumber(self.style.glassWarp), 0, 10)
 	end
 
-	for name, def in pairs(THEMES) do self.themes[name] = copy(def) end
+	for name, def in pairs(THEMES) do self.themes[name] = normalizeThemeDef(def) end
 	if type(config.themes) == "table" then
-		for name, def in pairs(config.themes) do self.themes[name] = copy(def) end
+		for name, def in pairs(config.themes) do
+			local norm = normalizeThemeDef(def)
+			if norm then self.themes[name] = norm end
+		end
 	end
 
 	self.themeSource = config.theme or "mint"
@@ -1910,7 +1934,7 @@ function M.new(config)
 	function self:registerTheme(name, def)
 		assert(type(name) == "string" and name ~= "", "Theme name required")
 		assert(type(def) == "table", "Theme definition required")
-		self.themes[name] = copy(def)
+		self.themes[name] = normalizeThemeDef(def)
 		return self.themes
 	end
 
@@ -2139,7 +2163,6 @@ function M.new(config)
 		return self
 	end
 
-	-- Prefer the registry's hand-authored opposite palette; derive only as fallback.
 	function self:exportTheme(displayName)
 		local t = self.theme
 		local palette = {}
