@@ -1,6 +1,7 @@
--- RLibrary · assets/Assets.luau · v1.1.0
+-- RLibrary · assets/Assets.luau · v1.2.0
 -- Resolves image sources into executor-usable URLs.
 -- Accepts: assets/snowflake.png | asset://snowflake | https://host/x.png | rbxassetid://ID
+-- Repo file wins; a procedural PNG is generated when the remote file is absent.
 -- PNG/JPG only. SVG must be rasterized first.
 
 local Assets = {}
@@ -82,6 +83,7 @@ function Assets.new(config)
 		base = config.base or "",
 		dir = config.dir or "RLibrary/assets",
 		registry = config.registry or {},
+		generator = config.generator,
 		request = config.request or httpRequest(),
 		headers = config.headers or {},
 		timeout = config.timeout or 15000,
@@ -137,7 +139,6 @@ function Assets.new(config)
 		return body
 	end
 
-	-- Accepts a raw path, an asset:// id, an https URL, or an rbx* URL.
 	function self:resolve(value)
 		local direct = passthrough(value)
 		if direct then return direct end
@@ -146,7 +147,7 @@ function Assets.new(config)
 		local hit = self.cache[value]
 		if hit ~= nil then return hit or nil end
 
-		local label, source, embedded = value, nil, nil
+		local source, embedded = nil, nil
 
 		local id = value:match("^asset://([%w_%-]+)$")
 		if id then
@@ -164,7 +165,6 @@ function Assets.new(config)
 			end
 			source = entry.file or (id .. ".png")
 			embedded = entry.data
-			label = id
 		elseif value:match("^https?://") then
 			source = value
 		elseif isImagePath(value) then
@@ -185,7 +185,7 @@ function Assets.new(config)
 			return localHit
 		end
 
-		local body
+		local body, remoteErr
 		if embedded then
 			body = b64decode(embedded)
 			if not isRaster(body) then
@@ -194,35 +194,44 @@ function Assets.new(config)
 				return nil
 			end
 		else
-			local err
-			body, err = download(source)
-			if not body then
-				log(value, "download_failed", err)
+			body, remoteErr = download(source)
+		end
+
+		if body then
+			if not store(path, body) then
+				log(value, "no_filesystem", "writefile unavailable or write failed")
 				self.cache[value] = false
 				return nil
 			end
-		end
-
-		if not store(path, body) then
-			log(value, "no_filesystem", "writefile unavailable or write failed")
-			self.cache[value] = false
-			return nil
-		end
-
-		local url = customAsset(path)
-		if not url then
+			local url = customAsset(path)
+			if url then
+				self.cache[value] = url
+				log(value, "ready", path)
+				return url
+			end
 			log(value, "no_customasset", "executor lacks getcustomasset/getsynasset")
 			self.cache[value] = false
 			return nil
 		end
 
-		self.cache[value] = url
-		log(value, "ready", path)
-		return url
+		-- Remote absent: fall back to a locally generated PNG.
+		if self.generator then
+			local genPath = self.generator:ensure(basename)
+			if genPath then
+				local url = cached(genPath)
+				if url then
+					self.cache[value] = url
+					log(value, "generated", genPath .. " (remote: " .. tostring(remoteErr) .. ")")
+					return url
+				end
+			end
+		end
+
+		log(value, "download_failed", remoteErr)
+		self.cache[value] = false
+		return nil
 	end
 
-	-- Returns a copy of the theme registry with every fx image resolved.
-	-- Unresolved images become nil, so UILibrary draws its procedural fallback.
 	function self:resolveThemes(themes)
 		local out = {}
 		for id, def in pairs(themes or {}) do
