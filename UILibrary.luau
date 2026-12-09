@@ -1,5 +1,5 @@
--- RLibrary · UILibrary.luau · v0.10.1
--- Universal UI kit. Bold palettes, declarative theme FX, synchronous structure + coalesced paint.
+-- RLibrary · UILibrary.luau · v0.10.2
+-- Universal UI kit. Bold palettes, declarative theme FX, clean theme isolation.
 -- local UI = loadstring(src)() ; local win = UI.new{...}
 
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.10.1", name = "RLibrary", instances = {}}
+local M = {version = "0.10.2", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -49,6 +49,12 @@ local STYLES = {
 
 M.BASE, M.THEMES, M.STYLES = BASE, THEMES, STYLES
 
+-- keys that must be REPLACED wholesale, never deep-merged
+local REPLACE_KEYS = {
+	windowSize = true, fx = true, layers = true, anchors = true,
+	size = true, speed = true, spin = true, swaySpeed = true,
+}
+
 -- ═══════════════ HELPERS ═══════════════
 local function copy(v)
 	if type(v) ~= "table" then return v end
@@ -60,8 +66,11 @@ end
 local function merge(t, s)
 	if type(s) ~= "table" then return t end
 	for k, v in pairs(s) do
-		if type(v) == "table" and type(t[k]) == "table" and k ~= "windowSize" then merge(t[k], v)
-		else t[k] = copy(v) end
+		if type(v) == "table" and type(t[k]) == "table" and not REPLACE_KEYS[k] then
+			merge(t[k], v)
+		else
+			t[k] = copy(v)
+		end
 	end
 	return t
 end
@@ -141,21 +150,26 @@ local function buildColor3(theme)
 	return theme
 end
 
+-- A table without an explicit `base` is authoritative: seed from BASE only.
+-- This stops one theme's fx/layout from bleeding into another.
 local function resolveTheme(value, themes)
 	themes = themes or THEMES
-	local name = type(value) == "string" and value or "mint"
-	if not themes[name] then name = "mint" end
-	local theme = merge(copy(BASE), themes[name])
+	local theme
 	if type(value) == "table" then
-		local base = type(value.base) == "string" and themes[value.base] and value.base or name
-		theme = merge(copy(BASE), themes[base])
-		local def = themes[base]
+		local base = type(value.base) == "string" and themes[value.base] and value.base or nil
+		theme = copy(BASE)
+		if base then merge(theme, themes[base]) end
+		local def = base and themes[base]
 		if value.scheme == "light" and type(def) == "table" and type(def.light) == "table" then
 			merge(theme, def.light)
 		end
 		merge(theme, value)
 		theme.base = nil
 		if value.font and not value.boldFont then theme.boldFont = value.font end
+	else
+		local name = type(value) == "string" and value or "mint"
+		if not themes[name] then name = "mint" end
+		theme = merge(copy(BASE), themes[name])
 	end
 	return applyContrast(buildColor3(theme))
 end
@@ -191,8 +205,42 @@ local function serialize(v, indent)
 	return "{\n" .. table.concat(parts, "\n") .. "\n" .. indent .. "}"
 end
 
+local PALETTE_MAP = {
+	bg = {v = 0.97, sf = 0.26, dv = 0.06}, side = {v = 0.93, sf = 0.32, dv = 0.10},
+	card = {v = 1.00, sf = 0.16, dv = 0.14}, line = {v = 0.80, sf = 0.38, dv = 0.24},
+	text = {v = 0.10, sf = 0.80, dv = 1.00}, muted = {v = 0.30, sf = 0.60, dv = 0.86},
+	faint = {v = 0.44, sf = 0.48, dv = 0.70},
+	accent = {v = 0.60, sf = 1.00, dv = 0.92}, accent2 = {v = 0.58, sf = 1.00, dv = 0.90},
+	good = {v = 0.55, sf = 1.00, dv = 0.88}, warn = {v = 0.62, sf = 1.00, dv = 0.92},
+	bad = {v = 0.55, sf = 1.00, dv = 0.90}, info = {v = 0.58, sf = 1.00, dv = 0.90},
+}
+
+local function derivePalette(colors, toLight)
+	local out = {}
+	for k, hex in pairs(colors) do
+		local c = toColor(hex)
+		if c then
+			local h, s, v = c:ToHSV()
+			local m = PALETTE_MAP[k]
+			if m then
+				if toLight then
+					out[k] = hexOf(Color3.fromHSV(h, math.clamp(s * m.sf, 0, 1), m.v))
+				else
+					out[k] = hexOf(Color3.fromHSV(h, s, m.dv))
+				end
+			else
+				out[k] = toLight and hexOf(Color3.fromHSV(h, s, math.clamp(1 - v, 0, 1))) or hex
+			end
+		else
+			out[k] = hex
+		end
+	end
+	return out
+end
+
 M.resolveTheme, M.resolveStyle, M.serialize = resolveTheme, resolveStyle, serialize
 M.luminance, M.ensureLight, M.ensureDark = luminance, ensureLight, ensureDark
+M.derivePalette = derivePalette
 
 local function defaultParent()
 	if type(gethui) == "function" then
@@ -1096,7 +1144,6 @@ function M.new(config)
 		end
 	end
 
-	-- structural FX sync: runs immediately, never deferred
 	local function refreshFx()
 		local ok, sig = pcall(function() return HS:JSONEncode(self.theme.fx or {}) end)
 		sig = ok and sig or "none"
@@ -1836,7 +1883,6 @@ function M.new(config)
 		self.nav.CanvasPosition = navMemo
 	end
 
-	-- Structure is synchronous; only the repaint is coalesced.
 	scheduleApply = function()
 		if not self.alive then return end
 		theme, style = self.theme, self.style
@@ -2092,7 +2138,13 @@ function M.new(config)
 			buttonRadius = t.buttonRadius,
 			strokeWidth = t.strokeWidth,
 		}
-		if t.isDark then out.dark = palette else out.light = palette end
+		if t.isDark then
+			out.dark = palette
+			out.light = derivePalette(palette, true)
+		else
+			out.light = palette
+			out.dark = derivePalette(palette, false)
+		end
 		if type(t.fx) == "table" then out.fx = copy(t.fx) end
 		return "-- RLibrary theme · exported from Settings\nreturn " .. serialize(out, "") .. "\n"
 	end
