@@ -1,8 +1,6 @@
--- RLibrary · themes/christmas.luau
--- Standalone drop-in theme. Save into themes/, then merge it at load time:
---   local extra = fetchModule("themes/christmas.luau")
---   themes.christmas = extra
--- Swap any particle for your own art with image = "rbxassetid://ID".
+-- RLibrary · themes/christmas.luau · v1.1.0
+-- Same palette as before; particles now pull art from assets/.
+-- Any image that fails to resolve falls back to a procedural circle.
 
 return {
 	name = "Christmas",
@@ -19,11 +17,17 @@ return {
 		good = "0A9A4C", warn = "A87000", bad = "D31E32", info = "1668C7",
 	},
 	fx = {layers = {
-		{kind = "fall", count = 30, size = {3, 7}, speed = {0.05, 0.13}, sway = 0.035,
-			swaySpeed = {0.5, 1.2}, spin = {-30, 30}, opacity = 0.75, color = "FFFFFF"},
-		{kind = "twinkle", count = 22, size = {2, 4}, speed = {1.0, 2.4}, opacity = 0.8, color = "FFD700"},
-		{kind = "blink", size = {8, 12}, anchors = {{0.08, 0.14}, {0.5, 0.1}, {0.92, 0.14}},
-			pulse = 1.8, opacity = 0.9, color = "FF2D3F"},
+		{kind = "fall", image = "asset://snowflake", count = 22, size = {8, 16},
+			speed = {0.05, 0.12}, sway = 0.035, swaySpeed = {0.5, 1.2},
+			spin = {-40, 40}, opacity = 0.85, color = "FFFFFF"},
+		{kind = "fall", image = "asset://snowdot", count = 18, size = {3, 6},
+			speed = {0.07, 0.15}, sway = 0.02, spin = {0, 0},
+			opacity = 0.6, color = "FFFFFF"},
+		{kind = "twinkle", image = "asset://star", count = 16, size = {5, 9},
+			speed = {1.0, 2.4}, opacity = 0.9, color = "FFD700"},
+		{kind = "blink", image = "asset://lantern", size = {14, 20},
+			anchors = {{0.08, 0.14}, {0.5, 0.1}, {0.92, 0.14}},
+			pulse = 1.8, opacity = 0.95, color = "FF2D3F"},
 		{kind = "glow", pulse = 0.5, opacity = 0.28, thickness = 2, color = "FFD700"},
 	}},
 }
