@@ -1,12 +1,12 @@
--- RLibrary · assets/Assets.luau · v1.0.0
--- Resolves asset:// ids into executor-usable image URLs.
+-- RLibrary · assets/Assets.luau · v1.1.0
+-- Resolves image sources into executor-usable URLs.
+-- Accepts: assets/snowflake.png | asset://snowflake | https://host/x.png | rbxassetid://ID
 -- PNG/JPG only. SVG must be rasterized first.
 
 local Assets = {}
 
 local PNG_SIG = "\137PNG\r\n\26\n"
 local JPG_SIG = "\255\216\255"
-
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 local function b64decode(data)
@@ -71,6 +71,11 @@ local function passthrough(value)
 	return nil
 end
 
+local function isImagePath(value)
+	local lower = value:lower()
+	return lower:match("%.png$") or lower:match("%.jpg$") or lower:match("%.jpeg$")
+end
+
 function Assets.new(config)
 	config = config or {}
 	local self = {
@@ -80,6 +85,7 @@ function Assets.new(config)
 		request = config.request or httpRequest(),
 		headers = config.headers or {},
 		timeout = config.timeout or 15000,
+		allowRemote = config.allowRemote ~= false,
 		cache = {},
 		report = {},
 	}
@@ -94,8 +100,7 @@ function Assets.new(config)
 		if not hasFS() then return false end
 		if not isRaster(body) then return false end
 		ensureFolder(path)
-		local ok = pcall(writefile, path, body)
-		return ok
+		return (pcall(writefile, path, body))
 	end
 
 	local function cached(path)
@@ -107,10 +112,16 @@ function Assets.new(config)
 		return customAsset(path)
 	end
 
-	local function download(rel)
+	local function download(target)
 		if not self.request then return nil, "no_request" end
-		if self.base == "" then return nil, "no_base" end
-		local url = self.base .. rel
+		local url
+		if target:match("^https?://") then
+			if not self.allowRemote then return nil, "remote_disabled" end
+			url = target
+		else
+			if self.base == "" then return nil, "no_base" end
+			url = self.base .. target
+		end
 		local ok, res = pcall(function()
 			return self.request({
 				Url = url, Method = "GET",
@@ -126,74 +137,87 @@ function Assets.new(config)
 		return body
 	end
 
+	-- Accepts a raw path, an asset:// id, an https URL, or an rbx* URL.
 	function self:resolve(value)
 		local direct = passthrough(value)
 		if direct then return direct end
-		if type(value) ~= "string" then return nil end
+		if type(value) ~= "string" or value == "" then return nil end
+
+		local hit = self.cache[value]
+		if hit ~= nil then return hit or nil end
+
+		local label, source, embedded = value, nil, nil
 
 		local id = value:match("^asset://([%w_%-]+)$")
-		if not id then return nil end
-		if self.cache[id] ~= nil then
-			return self.cache[id] or nil
-		end
-
-		local entry = self.registry[id]
-		if type(entry) ~= "table" then
-			log(id, "unknown", "not in registry")
-			self.cache[id] = false
+		if id then
+			local entry = self.registry[id]
+			if type(entry) ~= "table" then
+				log(value, "unknown", "not in registry")
+				self.cache[value] = false
+				return nil
+			end
+			if entry.assetid then
+				local url = "rbxassetid://" .. tostring(entry.assetid)
+				self.cache[value] = url
+				log(value, "assetid", url)
+				return url
+			end
+			source = entry.file or (id .. ".png")
+			embedded = entry.data
+			label = id
+		elseif value:match("^https?://") then
+			source = value
+		elseif isImagePath(value) then
+			source = value
+		else
+			log(value, "unsupported", "expected .png/.jpg, asset:// id, or rbx url")
+			self.cache[value] = false
 			return nil
 		end
 
-		if entry.assetid then
-			local url = "rbxassetid://" .. tostring(entry.assetid)
-			self.cache[id] = url
-			log(id, "assetid", url)
-			return url
-		end
+		local basename = source:match("([^/?]+)$") or "asset.png"
+		local path = self.dir .. basename
 
-		local file = entry.file or (id .. ".png")
-		local path = self.dir .. file
-
-		local hit = cached(path)
-		if hit then
-			self.cache[id] = hit
-			log(id, "cache", path)
-			return hit
+		local localHit = cached(path)
+		if localHit then
+			self.cache[value] = localHit
+			log(value, "cache", path)
+			return localHit
 		end
 
 		local body
-		if entry.data then
-			body = b64decode(entry.data)
+		if embedded then
+			body = b64decode(embedded)
 			if not isRaster(body) then
-				log(id, "bad_base64", "decoded bytes are not PNG/JPG")
-				self.cache[id] = false
+				log(value, "bad_base64", "decoded bytes are not PNG/JPG")
+				self.cache[value] = false
 				return nil
 			end
 		else
 			local err
-			body, err = download(file)
+			body, err = download(source)
 			if not body then
-				log(id, "download_failed", err)
-				self.cache[id] = false
+				log(value, "download_failed", err)
+				self.cache[value] = false
 				return nil
 			end
 		end
 
 		if not store(path, body) then
-			log(id, "no_filesystem", "writefile unavailable or write failed")
-			self.cache[id] = false
+			log(value, "no_filesystem", "writefile unavailable or write failed")
+			self.cache[value] = false
 			return nil
 		end
 
 		local url = customAsset(path)
 		if not url then
-			log(id, "no_customasset", "executor lacks getcustomasset/getsynasset")
-			self.cache[id] = false
+			log(value, "no_customasset", "executor lacks getcustomasset/getsynasset")
+			self.cache[value] = false
 			return nil
 		end
 
-		self.cache[id] = url
-		log(id, "ready", path)
+		self.cache[value] = url
+		log(value, "ready", path)
 		return url
 	end
 
@@ -217,9 +241,7 @@ function Assets.new(config)
 				for i, spec in ipairs(copyDef.fx.layers) do
 					local layer = {}
 					for k, v in pairs(spec) do layer[k] = v end
-					if layer.image then
-						layer.image = self:resolve(layer.image)
-					end
+					if layer.image then layer.image = self:resolve(layer.image) end
 					layers[i] = layer
 				end
 				copyDef.fx = {layers = layers}
