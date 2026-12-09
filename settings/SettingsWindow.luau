@@ -1,7 +1,7 @@
--- RLibrary · settings/SettingsWindow.luau · v1.2.1
--- English settings window. Live apply, conditional rows, registry display names.
+-- RLibrary · settings/SettingsWindow.luau · v1.4.0
+-- English settings window. Live apply, conditional rows, theme export.
 
-local M = {version = "1.2.1", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.4.0", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
 	local ok, c = pcall(Color3.fromHex, (tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", "")))
@@ -49,12 +49,9 @@ function M.new(config)
 
 	local function displayName(pool, id)
 		local def = pool and pool[id]
-		if type(def) == "table" and type(def.name) == "string" and def.name ~= "" then
-			return def.name
-		end
+		if type(def) == "table" and type(def.name) == "string" and def.name ~= "" then return def.name end
 		return id
 	end
-
 	local function themeLabel(id) return displayName(S.themes, id) end
 	local function styleLabel(id) return displayName(S.styles, id) end
 
@@ -63,11 +60,8 @@ function M.new(config)
 		for _, id in ipairs(list) do out[#out + 1] = labelFn(id) end
 		return out
 	end
-
 	local function idForLabel(list, labelFn, label)
-		for _, id in ipairs(list) do
-			if labelFn(id) == label then return id end
-		end
+		for _, id in ipairs(list) do if labelFn(id) == label then return id end end
 		return label
 	end
 
@@ -81,18 +75,30 @@ function M.new(config)
 
 	reg("theme", A:dropdown("Theme", labelsFor(S:themeList(), themeLabel), themeLabel(S.state.theme),
 		function(v) put("theme", idForLabel(S:themeList(), themeLabel, v)) end,
-		"Preset palette. Switching clears accent and text overrides."),
+		"Preset palette plus its own animated effects."),
 		function(state) return themeLabel(state.theme) end)
 
 	reg("accent", A:colorpicker("Accent Color", hexToRgb(S.resolved and S.resolved.accentHex),
 		function(c) put("accent", rgbToHex(c)) end,
-		"Highlights, fills and active states."),
+		"Highlights, fills, active states and effect particles."),
 		function(_, r) return hexToRgb(r.accentHex) end)
 
 	extras.accentReset = A:button("Reset accent to theme", function()
 		S:clearAccent()
 		win:toast("Accent", "Theme accent restored")
 	end)
+
+	A:section("Theme Effects")
+	reg("fxEnabled", A:toggle("Animated Effects", S.state.fxEnabled,
+		function(v) put("fxEnabled", v) end,
+		"Snow, embers, petals, blinking lanterns — whatever the theme declares."))
+	reg("fxIntensity", A:slider("Effect Density", 0, 100, S.state.fxIntensity,
+		function(v) put("fxIntensity", v) end, "Opacity and presence of every effect layer."),
+		function(state) return state.fxIntensity end)
+	reg("fxSpeed", A:slider("Effect Speed", 25, 200, S.state.fxSpeed,
+		function(v) put("fxSpeed", v) end, "Playback rate in percent."),
+		function(state) return state.fxSpeed end)
+	extras.fxNote = A:label("This theme has no animated effects.")
 
 	A:section("Surface")
 	reg("style", A:dropdown("Style", labelsFor(S:styleList(), styleLabel), styleLabel(S.state.style),
@@ -116,7 +122,7 @@ function M.new(config)
 
 	reg("motion", A:toggle("Animations", S.state.motion,
 		function(v) put("motion", v) end,
-		"Knob travel, toasts and number rolls."))
+		"Master switch for knob travel, toasts, rolls and effects."))
 
 	A:section("Shape & Border")
 	reg("radius", A:slider("Window Radius", 0, 24, S.state.radius,
@@ -138,8 +144,7 @@ function M.new(config)
 
 	A:section("Typography")
 	reg("font", A:dropdown("Font", S:fontList(), S.state.font,
-		function(v) put("font", v) end,
-		"Applies to every label, button and field."))
+		function(v) put("font", v) end, "Applies to every label, button and field."))
 
 	reg("textColor", A:colorpicker("Text Color",
 		hexToRgb(S.state.textColor or (S.state.scheme == "light" and "101418" or "FFFFFF")),
@@ -174,9 +179,33 @@ function M.new(config)
 		"Auto uses a top tab bar on touch and narrow screens."))
 	reg("perfMode", B:toggle("Performance Mode", S.state.perfMode,
 		function(v) put("perfMode", v) end,
-		"Forces blur and animation off, downgrades Liquid Glass."))
+		"Forces blur, animation and effects off; downgrades Liquid Glass."))
 	reg("persist", B:toggle("Save Settings", S.state.persist,
 		function(v) put("persist", v) end, "Keep these values between sessions."))
+
+	B:section("Theme Authoring")
+	B:button("Export current theme to clipboard", function()
+		local src = win:exportTheme(themeLabel(S.state.theme) .. " Custom")
+		if type(setclipboard) == "function" then
+			pcall(function() setclipboard(src) end)
+			win:toast("Theme exported", "Paste into themes/yourname.luau")
+		else
+			print(src)
+			win:toast("Theme exported", "Printed to console")
+		end
+	end)
+	B:button("Save theme file to workspace", function()
+		local src = win:exportTheme(themeLabel(S.state.theme) .. " Custom")
+		local ok = pcall(function()
+			if type(writefile) ~= "function" then error("no filesystem") end
+			if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder("RLibrary") then
+				makefolder("RLibrary")
+			end
+			writefile("RLibrary/theme-export.luau", src)
+		end)
+		win:toast(ok and "Saved" or "Unavailable",
+			ok and "RLibrary/theme-export.luau" or "Executor has no writefile")
+	end)
 
 	B:section("Window")
 	B:button("Recenter all windows", function()
@@ -221,6 +250,10 @@ function M.new(config)
 		end
 		if controls.glassWarp then controls.glassWarp.handle.setVisible(resolved.showWarp) end
 		if controls.uiAlpha then controls.uiAlpha.handle.setVisible(resolved.showAlpha) end
+		for _, key in ipairs({"fxEnabled", "fxIntensity", "fxSpeed"}) do
+			if controls[key] then controls[key].handle.setVisible(resolved.hasFx) end
+		end
+		extras.fxNote.Visible = not resolved.hasFx
 		extras.accentReset.Visible = state.accent ~= nil
 		extras.borderReset.Visible = state.strokeC ~= nil
 		extras.textReset.Visible = state.textColor ~= nil
