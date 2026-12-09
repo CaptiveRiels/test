@@ -1,8 +1,8 @@
--- RLibrary · settings/Settings.luau · v1.3.0
+-- RLibrary · settings/Settings.luau · v1.3.1
 -- State, precedence resolver, persistence, apply-to-all. No UI.
 
 local HS = game:GetService("HttpService")
-local M = {version = "1.3.0", name = "RLibrary.Settings"}
+local M = {version = "1.3.1", name = "RLibrary.Settings"}
 
 local DEFAULTS = {
 	scheme = "dark",
@@ -64,12 +64,13 @@ local FALLBACK_COLORS = {
 }
 
 local LIGHT_MAP = {
-	bg = {v = 0.97, sf = 0.26}, side = {v = 0.93, sf = 0.32},
-	card = {v = 1.00, sf = 0.16}, line = {v = 0.80, sf = 0.38},
-	text = {v = 0.10, sf = 0.80}, muted = {v = 0.30, sf = 0.60},
-	faint = {v = 0.44, sf = 0.48}, accent = {v = 0.60, sf = 1.00},
-	accent2 = {v = 0.58, sf = 1.00}, good = {v = 0.55, sf = 1.00},
-	warn = {v = 0.62, sf = 1.00}, bad = {v = 0.55, sf = 1.00}, info = {v = 0.58, sf = 1.00},
+	bg = {v = 0.980, sf = 0.06}, side = {v = 0.945, sf = 0.09},
+	card = {v = 1.000, sf = 0.02}, line = {v = 0.865, sf = 0.16},
+	text = {v = 0.100, sf = 0.80}, muted = {v = 0.320, sf = 0.55},
+	faint = {v = 0.460, sf = 0.42},
+	accent = {v = 0.800, sf = 1.00}, accent2 = {v = 0.780, sf = 0.95},
+	good = {v = 0.720, sf = 1.00}, warn = {v = 0.760, sf = 1.00},
+	bad = {v = 0.740, sf = 1.00}, info = {v = 0.760, sf = 1.00},
 }
 
 local FONT_DEFS = {
@@ -96,8 +97,11 @@ end
 local function merge(t, s)
 	if type(s) ~= "table" then return t end
 	for k, v in pairs(s) do
-		if type(v) == "table" and type(t[k]) == "table" and k ~= "windowSize" then merge(t[k], v)
-		else t[k] = copy(v) end
+		if type(v) == "table" and type(t[k]) == "table" and k ~= "windowSize" and k ~= "fx" then
+			merge(t[k], v)
+		else
+			t[k] = copy(v)
+		end
 	end
 	return t
 end
@@ -318,6 +322,8 @@ function M.new(config)
 
 		local fp = self.fonts[st.font] or self.fonts[self.defaults.font]
 		local theme = {
+			id = themeId,
+			scheme = st.scheme,
 			colors = colors,
 			radius = st.radius,
 			buttonRadius = st.btnRadius,
