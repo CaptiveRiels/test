@@ -1,7 +1,7 @@
--- RLibrary · settings/SettingsWindow.luau · v1.2.0
--- English settings window. Live apply, conditional rows, safe popups.
+-- RLibrary · settings/SettingsWindow.luau · v1.2.1
+-- English settings window. Live apply, conditional rows, registry display names.
 
-local M = {version = "1.2.0", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.2.1", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
 	local ok, c = pcall(Color3.fromHex, (tostring(hex or "FFFFFF"):gsub("%s", ""):gsub("^#", "")))
@@ -16,8 +16,6 @@ local function rgbToHex(v)
 		math.clamp(math.floor(tonumber(v.g) or 0), 0, 255),
 		math.clamp(math.floor(tonumber(v.b) or 0), 0, 255))
 end
-
-local STYLE_LABEL = {default = "Default", transparent = "Transparent", liquidglass = "Liquid Glass"}
 
 function M.new(config)
 	config = config or {}
@@ -49,15 +47,27 @@ function M.new(config)
 		return handle
 	end
 
-	local function styleLabels()
-		local labels = {}
-		for _, id in ipairs(S:styleList()) do labels[#labels + 1] = STYLE_LABEL[id] or id end
-		return labels
+	local function displayName(pool, id)
+		local def = pool and pool[id]
+		if type(def) == "table" and type(def.name) == "string" and def.name ~= "" then
+			return def.name
+		end
+		return id
 	end
 
-	local function styleToLabel(id) return STYLE_LABEL[id] or id end
-	local function labelToStyle(label)
-		for id, l in pairs(STYLE_LABEL) do if l == label then return id end end
+	local function themeLabel(id) return displayName(S.themes, id) end
+	local function styleLabel(id) return displayName(S.styles, id) end
+
+	local function labelsFor(list, labelFn)
+		local out = {}
+		for _, id in ipairs(list) do out[#out + 1] = labelFn(id) end
+		return out
+	end
+
+	local function idForLabel(list, labelFn, label)
+		for _, id in ipairs(list) do
+			if labelFn(id) == label then return id end
+		end
 		return label
 	end
 
@@ -69,9 +79,10 @@ function M.new(config)
 		function(v) put("scheme", v) end,
 		"Dark keeps text white; light flips it to near-black."))
 
-	reg("theme", A:dropdown("Theme", S:themeList(), S.state.theme,
-		function(v) put("theme", v) end,
-		"Preset palette. Switching clears accent and text overrides."))
+	reg("theme", A:dropdown("Theme", labelsFor(S:themeList(), themeLabel), themeLabel(S.state.theme),
+		function(v) put("theme", idForLabel(S:themeList(), themeLabel, v)) end,
+		"Preset palette. Switching clears accent and text overrides."),
+		function(state) return themeLabel(state.theme) end)
 
 	reg("accent", A:colorpicker("Accent Color", hexToRgb(S.resolved and S.resolved.accentHex),
 		function(c) put("accent", rgbToHex(c)) end,
@@ -84,10 +95,10 @@ function M.new(config)
 	end)
 
 	A:section("Surface")
-	reg("style", A:dropdown("Style", styleLabels(), styleToLabel(S.state.style),
-		function(v) put("style", labelToStyle(v)) end,
+	reg("style", A:dropdown("Style", labelsFor(S:styleList(), styleLabel), styleLabel(S.state.style),
+		function(v) put("style", idForLabel(S:styleList(), styleLabel, v)) end,
 		"Surface treatment for windows, sidebar and cards."),
-		function(state) return styleToLabel(state.style) end)
+		function(state) return styleLabel(state.style) end)
 
 	reg("uiAlpha", A:slider("UI Transparency", 0, 90, (S.resolved and S.resolved.uiAlpha) or 0,
 		function(v) put("uiAlpha", v) end,
@@ -131,10 +142,10 @@ function M.new(config)
 		"Applies to every label, button and field."))
 
 	reg("textColor", A:colorpicker("Text Color",
-		hexToRgb(S.state.textColor or (S.resolved and S.resolved.accentHex and "FFFFFF")),
+		hexToRgb(S.state.textColor or (S.state.scheme == "light" and "101418" or "FFFFFF")),
 		function(c) put("textColor", rgbToHex(c)) end,
 		"Leave on auto for white-on-dark and black-on-light."),
-		function(state) return hexToRgb(state.textColor or (S.state.scheme == "light" and "101418" or "FFFFFF")) end)
+		function(state) return hexToRgb(state.textColor or (state.scheme == "light" and "101418" or "FFFFFF")) end)
 
 	extras.textReset = A:button("Reset text color to auto", function()
 		S:clearTextColor()
@@ -243,8 +254,8 @@ function M.new(config)
 			local rec = controls[key]
 			if rec and rec.handle and rec.handle.setChoices then rec.handle.setChoices(list) end
 		end
-		choices("theme", S:themeList())
-		choices("style", styleLabels())
+		choices("theme", labelsFor(S:themeList(), themeLabel))
+		choices("style", labelsFor(S:styleList(), styleLabel))
 		choices("font", S:fontList())
 		sync(S.state, S.resolved, "refresh")
 	end
