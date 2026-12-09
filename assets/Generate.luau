@@ -1,4 +1,4 @@
--- RLibrary · assets/Generate.luau · v1.0.0
+-- RLibrary · assets/Generate.luau · v1.0.1
 -- Procedural PNG writer. Produces RGBA particle art locally when a repo asset is absent.
 -- Pure Luau: PNG chunks + stored-deflate zlib. No external dependency.
 
@@ -15,6 +15,27 @@ for n = 0, 255 do
 		end
 	end
 	CRC[n] = c
+end
+
+local function clamp01(v)
+	if type(v) ~= "number" or v ~= v then return 0 end
+	if v <= 0 then return 0 end
+	if v >= 1 then return 1 end
+	return v
+end
+
+local function byte(v)
+	if type(v) ~= "number" or v ~= v then return 0 end
+	if v <= 0 then return 0 end
+	if v >= 255 then return 255 end
+	return math.floor(v)
+end
+
+-- fractional powers need a non-negative base
+local function pow01(base, exponent)
+	if base <= 0 then return 0 end
+	if base >= 1 then return 1 end
+	return base ^ exponent
 end
 
 local function crc32(buf)
@@ -71,7 +92,7 @@ end
 local function bytesToString(buf)
 	local parts, batch = {}, {}
 	for i = 1, #buf do
-		batch[#batch + 1] = buf[i]
+		batch[#batch + 1] = byte(buf[i])
 		if #batch >= 4096 then
 			parts[#parts + 1] = string.char(table.unpack(batch))
 			table.clear(batch)
@@ -88,12 +109,12 @@ local function encodePNG(size, alphaAt)
 		local ny = (y / (size - 1)) * 2 - 1
 		for x = 0, size - 1 do
 			local nx = (x / (size - 1)) * 2 - 1
-			local a = math.clamp(alphaAt(nx, ny), 0, 1)
-			local byte = math.floor(a * 255 + 0.5)
+			local ok, value = pcall(alphaAt, nx, ny)
+			local a = ok and clamp01(value) or 0
 			raw[#raw + 1] = 255
 			raw[#raw + 1] = 255
 			raw[#raw + 1] = 255
-			raw[#raw + 1] = byte
+			raw[#raw + 1] = math.floor(a * 255 + 0.5)
 		end
 	end
 
@@ -142,12 +163,12 @@ local SHAPES = {
 			end
 		end
 		a = math.max(a, 1 - math.sqrt(nx * nx + ny * ny) / (thick * 1.7))
-		return math.clamp(a, 0, 1)
+		return clamp01(a)
 	end},
 
 	snowdot = {size = 32, alpha = function(nx, ny)
 		local r = math.sqrt(nx * nx + ny * ny)
-		return math.clamp((1 - r) ^ 2.2, 0, 1)
+		return pow01(1 - r, 2.2)
 	end},
 
 	bokeh = {size = 96, alpha = function(nx, ny)
@@ -155,20 +176,20 @@ local SHAPES = {
 		if r > 1 then return 0 end
 		local rim = math.exp(-((r - 0.86) / 0.10) ^ 2) * 0.50
 		local fill = (1 - r * r) * 0.22
-		return math.clamp(fill + rim, 0, 1)
+		return clamp01(fill + rim)
 	end},
 
 	ember = {size = 24, alpha = function(nx, ny)
 		local r = math.sqrt(nx * nx + ny * ny)
-		return math.clamp((1 - r) ^ 1.6 * 0.85 + math.max(0, 1 - r * 4) ^ 2 * 0.6, 0, 1)
+		return clamp01(pow01(1 - r, 1.6) * 0.85 + math.max(0, 1 - r * 4) ^ 2 * 0.6)
 	end},
 
 	star = {size = 32, alpha = function(nx, ny)
 		local r = math.sqrt(nx * nx + ny * ny)
 		local core = math.max(0, 1 - r * 3.2) ^ 2
-		local armH = math.max(0, 1 - math.abs(ny) * 11) * math.max(0, 1 - math.abs(nx)) ^ 2.2
-		local armV = math.max(0, 1 - math.abs(nx) * 11) * math.max(0, 1 - math.abs(ny)) ^ 2.2
-		return math.clamp(core + armH * 0.95 + armV * 0.95, 0, 1)
+		local armH = math.max(0, 1 - math.abs(ny) * 11) * pow01(1 - math.abs(nx), 2.2)
+		local armV = math.max(0, 1 - math.abs(nx) * 11) * pow01(1 - math.abs(ny), 2.2)
+		return clamp01(core + armH * 0.95 + armV * 0.95)
 	end},
 
 	bulb = {size = 32, alpha = function(nx, ny)
@@ -176,21 +197,21 @@ local SHAPES = {
 		local body = math.clamp((0.62 - d) / 0.10, 0, 1) * 0.55
 		local core = math.clamp((0.26 - d) / 0.16, 0, 1)
 		local cap = (math.abs(nx) < 0.21 and ny > -0.96 and ny < -0.50) and 0.85 or 0
-		return math.clamp(math.max(body, core, cap), 0, 1)
+		return clamp01(math.max(body, core, cap))
 	end},
 
 	petal = {size = 48, alpha = function(nx, ny)
 		local qx, qy = nx * 1.15, (ny + 0.10) * 0.86
 		local r = math.sqrt(qx * qx + qy * qy)
 		local notch = math.max(0, 1 - math.abs(nx) * 5) * math.max(0, (ny + 0.55) * 2.2)
-		return math.clamp((1 - r) ^ 1.3 - notch * 0.9, 0, 1)
+		return clamp01(pow01(1 - r, 1.3) - notch * 0.9)
 	end},
 
 	leaf = {size = 48, alpha = function(nx, ny)
 		local rx, ry = nx * 0.80 + ny * 0.30, ny * 1.35 - nx * 0.18
 		local r = math.sqrt(rx * rx + ry * ry)
 		local vein = math.max(0, 1 - math.abs(rx) * 14) * 0.35
-		return math.clamp((1 - r) ^ 1.1 + vein, 0, 1)
+		return clamp01(pow01(1 - r, 1.1) + vein)
 	end},
 }
 
@@ -229,7 +250,6 @@ function Generate.new(config)
 		return self.dir .. self.prefix .. tostring(basename)
 	end
 
-	-- Writes the PNG only when it is missing. Returns a local path, or nil.
 	function self:ensure(basename)
 		local id = tostring(basename):match("^([^%.]+)")
 		local shape = self.shapes[id]
@@ -245,8 +265,12 @@ function Generate.new(config)
 		local path = self:pathFor(basename)
 		local ok, exists = pcall(isfile, path)
 		if ok and exists then
-			log(id, "generated_cache", path)
-			return path
+			local okRead, body = pcall(readfile, path)
+			if okRead and type(body) == "string" and body:sub(1, 8) == "\137PNG\r\n\26\n" then
+				log(id, "generated_cache", path)
+				return path
+			end
+			pcall(function() if type(delfile) == "function" then delfile(path) end end)
 		end
 
 		local size = math.max(8, math.floor(shape.size * self.scale + 0.5))
@@ -257,8 +281,7 @@ function Generate.new(config)
 		end
 
 		ensureFolder(path)
-		local okWrite = pcall(writefile, path, body)
-		if not okWrite then
+		if not pcall(writefile, path, body) then
 			log(id, "write_failed", path)
 			return nil
 		end
@@ -273,9 +296,7 @@ function Generate.new(config)
 		for name in pairs(self.shapes) do
 			local path = self:pathFor(name .. ".png")
 			local ok, exists = pcall(isfile, path)
-			if ok and exists then
-				if pcall(delfile, path) then removed += 1 end
-			end
+			if ok and exists and pcall(delfile, path) then removed += 1 end
 		end
 		table.clear(self.report)
 		return removed
