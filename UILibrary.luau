@@ -1,7 +1,6 @@
--- RLibrary · UILibrary.luau · v0.11.0
--- Adds: window open/close animation (CanvasGroup), theme gradients, tab/button/section icons.
--- Open/close animation respects the existing "Animations" toggle and Performance Mode.
--- Icons accept rbxassetid:// directly, or asset://… when config.resolveAsset is provided.
+-- RLibrary · UILibrary.luau · v0.11.1
+-- Adds: animated minimize/unminimize (height collapse with fixed top edge),
+-- setMinimized/isMinimized. Open/close + intro animation unchanged from v0.11.0.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -11,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.11.0", name = "RLibrary", instances = {}}
+local M = {version = "0.11.1", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -682,7 +681,6 @@ function M.new(config)
 		return item
 	end
 
-	-- icon: rbxassetid directly, or asset://… via config.resolveAsset
 	local function icon(source, size, colorKey, parent, track)
 		if not source then return nil end
 		local img = source
@@ -815,7 +813,6 @@ function M.new(config)
 		DisplayOrder = config.displayOrder or 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, parent)
 
-	-- CanvasGroup so the whole window can fade via GroupTransparency
 	self.win = make("CanvasGroup", {
 		Name = "Window", Size = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2]),
 		Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1902,7 +1899,6 @@ function M.new(config)
 
 		prune(self.labels); prune(self.tints); prune(self.corners); prune(self.icons)
 
-		-- gradient (theme.gradient or runtime override)
 		local grad = (self.gradientOverride == false) and nil or (self.gradientOverride or theme.gradient)
 		if grad and type(grad.colors) == "table" and #grad.colors >= 2 then
 			if not self.winGradient then
@@ -2433,15 +2429,104 @@ function M.new(config)
 	end
 
 	-- ═══════════════ BEHAVIOUR ═══════════════
+	-- animated minimize: collapse/expand height while keeping the top edge fixed
+	local heightTween, heightConn, heightNV = nil, nil, nil
+
+	local function windowTop()
+		local vp = viewportSize()
+		local pos = self.win.Position
+		local cy = pos.Y.Scale * vp.Y + pos.Y.Offset
+		return cy - self.win.AbsoluteSize.Y / 2
+	end
+
+	local function windowCenterX()
+		local vp = viewportSize()
+		local pos = self.win.Position
+		return pos.X.Scale * vp.X + pos.X.Offset
+	end
+
+	local function stopHeightTween()
+		if heightTween then pcall(function() heightTween:Cancel() end); heightTween = nil end
+		if heightConn then pcall(function() heightConn:Disconnect() end); heightConn = nil end
+		if heightNV then pcall(function() heightNV:Destroy() end); heightNV = nil end
+	end
+
+	local function applyHeight(offsetH)
+		local top = windowTop()
+		local cx = windowCenterX()
+		self.win.Size = UDim2.fromOffset(self.theme.windowSize[1], offsetH)
+		self.win.Position = UDim2.fromOffset(cx, top + (offsetH * self.scale.Scale) / 2)
+	end
+
+	local function animateHeight(offsetH, onDone)
+		stopHeightTween()
+		local fromAbs = self.win.AbsoluteSize.Y
+		local toAbs = offsetH * self.scale.Scale
+		if not self.motion or not self.openAnim or math.abs(toAbs - fromAbs) < 1 then
+			applyHeight(offsetH)
+			self._animating = false
+			if onDone then onDone() end
+			return
+		end
+		local top = windowTop()
+		local cx = windowCenterX()
+		self._animating = true
+		heightNV = Instance.new("NumberValue")
+		heightNV.Value = fromAbs
+		heightConn = heightNV:GetPropertyChangedSignal("Value"):Connect(function()
+			local absH = heightNV and heightNV.Value or toAbs
+			local offH = absH / math.max(0.0001, self.scale.Scale)
+			self.win.Size = UDim2.fromOffset(self.theme.windowSize[1], offH)
+			self.win.Position = UDim2.fromOffset(cx, top + absH / 2)
+		end)
+		heightTween = Tween:Create(heightNV,
+			TweenInfo.new(0.20, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{Value = toAbs})
+		local doneConn
+		doneConn = heightTween.Completed:Connect(function()
+			doneConn:Disconnect()
+			stopHeightTween()
+			applyHeight(offsetH)
+			self._animating = false
+			if onDone then onDone() end
+		end)
+		heightTween:Play()
+	end
+
+	local function setMinimizedAnimated(want)
+		want = want == true
+		if want == minimized then return self end
+		local g2 = gap()
+		local titleH = self.theme.titleHeight + g2 * 2
+		if want then
+			normalSize = self.win.Size
+			minimized = true
+			animateHeight(titleH, function()
+				self.body.Visible = false
+				if keepInside then keepInside() end
+			end)
+		else
+			minimized = false
+			self.body.Visible = true
+			local fullH = (normalSize and normalSize.Y.Offset) or self.theme.windowSize[2]
+			animateHeight(fullH, function()
+				if keepInside then keepInside() end
+			end)
+		end
+		return self
+	end
+
 	connect(self.minimizeButton.Activated, function()
-		minimized = not minimized
-		if minimized then normalSize = self.win.Size end
-		self.body.Visible = not minimized
-		local target = minimized
-			and UDim2.fromOffset(self.theme.windowSize[1], self.theme.titleHeight + gap() * 2)
-			or (normalSize or UDim2.fromOffset(self.theme.windowSize[1], self.theme.windowSize[2]))
-		setSizePreserveTop(target)
+		setMinimizedAnimated(not minimized)
 	end)
+
+	function self:setMinimized(state)
+		return setMinimizedAnimated(state == true)
+	end
+
+	function self:isMinimized()
+		return minimized == true
+	end
 
 	connect(self.closeButton.Activated, function()
 		if type(self.onClose) == "function" then run(self.onClose) else self:destroy() end
@@ -2566,7 +2651,6 @@ function M.new(config)
 	applyVisuals()
 	layout()
 
-	-- intro pop on first open
 	if self.motion and self.openAnim and config.intro ~= false then
 		self.win.GroupTransparency = 1
 		self.scale.Scale = (self._baseScale or 1) * 0.92
