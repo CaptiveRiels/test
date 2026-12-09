@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.11.1
--- Adds: animated minimize/unminimize (height collapse with fixed top edge),
--- setMinimized/isMinimized. Open/close + intro animation unchanged from v0.11.0.
+-- RLibrary · UILibrary.luau · v0.11.2
+-- Fix: show/hide animation race — a lingering hide tween no longer re-hides a window
+-- that was shown mid-animation (and vice versa). Adds animation generation + tween cancel.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.11.1", name = "RLibrary", instances = {}}
+local M = {version = "0.11.2", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -2362,9 +2362,28 @@ function M.new(config)
 		self.pill.Visible = (not self.win.Visible) and (compact or touchDevice())
 	end
 
+	-- ═══════════════ SHOW / HIDE (race-safe) ═══════════════
+	local animGen = 0
+	local animTweens = {}
+
+	local function stopAnimTweens()
+		for _, t in ipairs(animTweens) do
+			pcall(function() t:Cancel() end)
+		end
+		table.clear(animTweens)
+	end
+
+	local function trackTween(t)
+		if t then animTweens[#animTweens + 1] = t end
+		return t
+	end
+
 	function self:show()
 		if not self.alive then return self end
 		if self.win.Visible and not self._hiding then return self end
+		animGen += 1
+		local gen = animGen
+		stopAnimTweens()
 		self._hiding = nil
 		self.win.Visible = true
 		if self.blur then self.blur.Enabled = true end
@@ -2374,12 +2393,14 @@ function M.new(config)
 			self._animating = true
 			self.win.GroupTransparency = 1
 			self.scale.Scale = (self._baseScale or 1) * 0.92
-			animTween(self.win, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-				{GroupTransparency = 0})
-			animTween(self.scale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+			trackTween(animTween(self.win,
+				TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+				{GroupTransparency = 0}))
+			trackTween(animTween(self.scale,
+				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 				{Scale = self._baseScale or 1}, function()
-					self._animating = false
-				end)
+					if gen == animGen then self._animating = false end
+				end))
 		else
 			self.win.GroupTransparency = 0
 			self._animating = false
@@ -2392,20 +2413,30 @@ function M.new(config)
 		if not self.win.Visible then return self end
 		closePopup()
 		if self.motion and self.openAnim then
+			animGen += 1
+			local gen = animGen
+			stopAnimTweens()
 			self._hiding = true
 			self._animating = true
-			animTween(self.scale, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
-				{Scale = (self._baseScale or 1) * 0.94})
-			animTween(self.win, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+			trackTween(animTween(self.scale,
+				TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+				{Scale = (self._baseScale or 1) * 0.94}))
+			trackTween(animTween(self.win,
+				TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
 				{GroupTransparency = 1}, function()
+					if gen ~= animGen then return end
 					self._animating = false
 					self._hiding = nil
 					self.win.Visible = false
 					self.win.GroupTransparency = 0
 					if self.blur then self.blur.Enabled = false end
 					updatePill()
-				end)
+				end))
 		else
+			animGen += 1
+			stopAnimTweens()
+			self._hiding = nil
+			self._animating = false
 			self.win.Visible = false
 			self.win.GroupTransparency = 0
 			if self.blur then self.blur.Enabled = false end
@@ -2417,6 +2448,8 @@ function M.new(config)
 	function self:destroy()
 		if not self.alive then return end
 		self.alive = false
+		animGen += 1
+		stopAnimTweens()
 		destroyFx()
 		detachGlass(self.win)
 		for _, c in ipairs(self.connections) do pcall(function() c:Disconnect() end) end
@@ -2429,7 +2462,6 @@ function M.new(config)
 	end
 
 	-- ═══════════════ BEHAVIOUR ═══════════════
-	-- animated minimize: collapse/expand height while keeping the top edge fixed
 	local heightTween, heightConn, heightNV = nil, nil, nil
 
 	local function windowTop()
@@ -2462,6 +2494,7 @@ function M.new(config)
 		stopHeightTween()
 		local fromAbs = self.win.AbsoluteSize.Y
 		local toAbs = offsetH * self.scale.Scale
+		if not self._animating = true
 		if not self.motion or not self.openAnim or math.abs(toAbs - fromAbs) < 1 then
 			applyHeight(offsetH)
 			self._animating = false
@@ -2470,7 +2503,6 @@ function M.new(config)
 		end
 		local top = windowTop()
 		local cx = windowCenterX()
-		self._animating = true
 		heightNV = Instance.new("NumberValue")
 		heightNV.Value = fromAbs
 		heightConn = heightNV:GetPropertyChangedSignal("Value"):Connect(function()
@@ -2496,8 +2528,7 @@ function M.new(config)
 	local function setMinimizedAnimated(want)
 		want = want == true
 		if want == minimized then return self end
-		local g2 = gap()
-		local titleH = self.theme.titleHeight + g2 * 2
+		local titleH = self.theme.titleHeight + gap() * 2
 		if want then
 			normalSize = self.win.Size
 			minimized = true
@@ -2655,12 +2686,13 @@ function M.new(config)
 		self.win.GroupTransparency = 1
 		self.scale.Scale = (self._baseScale or 1) * 0.92
 		self._animating = true
-		animTween(self.win, TweenInfo.new(0.20, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
-			{GroupTransparency = 0})
-		animTween(self.scale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		local gen = animGen
+		trackTween(animTween(self.win, TweenInfo.new(0.20, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{GroupTransparency = 0}))
+		trackTween(animTween(self.scale, TweenInfo.new(0.26, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 			{Scale = self._baseScale or 1}, function()
-				self._animating = false
-			end)
+				if gen == animGen then self._animating = false end
+			end))
 	end
 
 	local camera = workspace.CurrentCamera
