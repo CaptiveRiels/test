@@ -1,8 +1,8 @@
--- RLibrary · settings/Settings.luau · v1.2.0
+-- RLibrary · settings/Settings.luau · v1.3.0
 -- State, precedence resolver, persistence, apply-to-all. No UI.
 
 local HS = game:GetService("HttpService")
-local M = {version = "1.2.0", name = "RLibrary.Settings"}
+local M = {version = "1.3.0", name = "RLibrary.Settings"}
 
 local DEFAULTS = {
 	scheme = "dark",
@@ -16,6 +16,9 @@ local DEFAULTS = {
 	textColor = nil,
 	textScale = 100,
 	textOutline = true,
+	fxEnabled = true,
+	fxIntensity = 70,
+	fxSpeed = 100,
 	radius = 12,
 	btnRadius = 6,
 	strokeW = 1,
@@ -37,6 +40,9 @@ local SPEC = {
 	uiAlpha = {kind = "number?", min = 0, max = 90, round = true},
 	textScale = {kind = "number", min = 80, max = 130, round = true},
 	textOutline = {kind = "bool"},
+	fxEnabled = {kind = "bool"},
+	fxIntensity = {kind = "number", min = 0, max = 100, round = true},
+	fxSpeed = {kind = "number", min = 25, max = 200, round = true},
 	motion = {kind = "bool"},
 	blur = {kind = "bool"},
 	persist = {kind = "bool"},
@@ -51,15 +57,19 @@ local SPEC = {
 }
 
 local FALLBACK_COLORS = {
-	bg = "0F141A", side = "141B23", card = "1A222C", line = "28333F",
-	text = "FFFFFF", muted = "C3D0DA", faint = "9AAAB8", accent = "45D6A6",
+	bg = "07100C", side = "0C1A14", card = "12241C", line = "1E3A2C",
+	text = "FFFFFF", muted = "B8D8C6", faint = "8FB8A2",
+	accent = "00E58A", accent2 = "00B3FF",
+	good = "00E58A", warn = "FFC53D", bad = "FF3B4E", info = "3DA5FF",
 }
 
 local LIGHT_MAP = {
-	bg = {v = 0.97, sf = 0.28}, side = {v = 0.93, sf = 0.34},
-	card = {v = 1.00, sf = 0.18}, line = {v = 0.80, sf = 0.40},
+	bg = {v = 0.97, sf = 0.26}, side = {v = 0.93, sf = 0.32},
+	card = {v = 1.00, sf = 0.16}, line = {v = 0.80, sf = 0.38},
 	text = {v = 0.10, sf = 0.80}, muted = {v = 0.30, sf = 0.60},
 	faint = {v = 0.44, sf = 0.48}, accent = {v = 0.60, sf = 1.00},
+	accent2 = {v = 0.58, sf = 1.00}, good = {v = 0.55, sf = 1.00},
+	warn = {v = 0.62, sf = 1.00}, bad = {v = 0.55, sf = 1.00}, info = {v = 0.58, sf = 1.00},
 }
 
 local FONT_DEFS = {
@@ -73,6 +83,8 @@ local FONT_DEFS = {
 }
 
 local STYLE_ALPHA = {default = 0, transparent = 45, liquidglass = 70}
+local LAYOUT_KEYS = {"radius", "buttonRadius", "strokeWidth", "spacing", "padding",
+	"sidebarWidth", "titleHeight", "navHeight", "tabBarHeight", "windowSize", "typography", "fx"}
 
 local function copy(v)
 	if type(v) ~= "table" then return v end
@@ -131,8 +143,7 @@ local function normalizeThemeDef(def)
 	local dark = def.colors or def.dark
 	out.colors = type(dark) == "table" and copy(dark) or {}
 	if type(def.light) == "table" then out.light = {colors = copy(def.light.colors or def.light)} end
-	for _, k in ipairs({"radius","buttonRadius","strokeWidth","spacing","padding",
-		"sidebarWidth","titleHeight","navHeight","tabBarHeight","windowSize","typography"}) do
+	for _, k in ipairs(LAYOUT_KEYS) do
 		if def[k] ~= nil then out[k] = copy(def[k]) end
 	end
 	return out
@@ -315,14 +326,17 @@ function M.new(config)
 			boldFont = (fp and fp.bold) or Enum.Font.Gotham,
 		}
 		if st.strokeC then theme.strokeColor = st.strokeC end
-		for _, k in ipairs({"spacing","padding","sidebarWidth","titleHeight","navHeight","tabBarHeight","windowSize","typography"}) do
-			if def[k] ~= nil then theme[k] = copy(def[k]) end
+		for _, k in ipairs(LAYOUT_KEYS) do
+			if k ~= "radius" and k ~= "buttonRadius" and k ~= "strokeWidth" and def[k] ~= nil then
+				theme[k] = copy(def[k])
+			end
 		end
 
 		local styleId = st.style
 		local blur, motion = st.blur, st.motion
+		local fxOn, fxIntensity, fxSpeed = st.fxEnabled, st.fxIntensity, st.fxSpeed
 		if st.perfMode then
-			blur, motion = false, false
+			blur, motion, fxOn = false, false, false
 			if styleId == "liquidglass" then
 				styleId = self.styles.transparent and "transparent" or styleId
 			end
@@ -338,10 +352,13 @@ function M.new(config)
 		styleTable.card = math.clamp(a * 0.36, 0, 0.6)
 		styleTable.glassWarp = st.glassWarp
 
+		local hasFx = type(theme.fx) == "table" and type(theme.fx.layers) == "table" and #theme.fx.layers > 0
+
 		return {
 			theme = theme, style = styleTable, styleId = styleId,
 			glassWarp = st.glassWarp, uiAlpha = alpha,
 			textScale = st.textScale, textOutline = st.textOutline, textColor = st.textColor,
+			fxEnabled = fxOn, fxIntensity = fxIntensity, fxSpeed = fxSpeed, hasFx = hasFx,
 			blur = blur, motion = motion,
 			scale = st.scale / 100, toggleKey = st.toggleKey,
 			compact = st.compact, scheme = st.scheme, themeId = themeId,
@@ -364,6 +381,9 @@ function M.new(config)
 		if lib.setTextOutline then lib:setTextOutline(r.textOutline) end
 		if lib.setTextColor then lib:setTextColor(r.textColor) end
 		if lib.setGlassWarp then lib:setGlassWarp(r.glassWarp) end
+		if lib.setFxEnabled then lib:setFxEnabled(r.fxEnabled) end
+		if lib.setFxIntensity then lib:setFxIntensity(r.fxIntensity) end
+		if lib.setFxSpeed then lib:setFxSpeed(r.fxSpeed) end
 	end
 
 	local function notify(changedKey)
@@ -496,7 +516,7 @@ function M.new(config)
 			resolved = self.resolved and {
 				themeId = self.resolved.themeId, styleId = self.resolved.styleId,
 				glassWarp = self.resolved.glassWarp, uiAlpha = self.resolved.uiAlpha,
-				textScale = self.resolved.textScale,
+				hasFx = self.resolved.hasFx,
 			},
 		})
 	end
