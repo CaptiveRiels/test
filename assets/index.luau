@@ -1,19 +1,6 @@
--- RLibrary · assets/index.luau · v1.1.0
--- Drop PNG files into assets/ and list them here.
--- Themes may reference either "asset://snowflake" or the raw path "assets/snowflake.png".
---
--- Export SVG at 4x the intended pixel size, transparent background:
---   snowflake  64x64   six-arm crystal, thin white strokes
---   snowdot    16x16   soft white dot, feathered edge
---   bokeh      96x96   radial white-to-transparent disc
---   star       32x32   four-point sparkle
---   bulb       32x32   rounded bulb with a small bright core
---   petal      48x48   sakura petal
---   leaf       48x48   small leaf
---   ember      24x24   soft warm dot
---   bat        64x48   bat silhouette
---   pumpkin    64x64   jack-o-lantern
---   lantern    48x64   hanging lantern
+-- RLibrary · assets/index.luau · v1.2.0
+-- Drop PNGs into assets/ and list them here. Missing files are generated procedurally.
+-- Export SVG at 4x target size, transparent background. PNG/JPG only.
 
 return {
 	snowflake = {file = "assets/snowflake.png"},
@@ -27,4 +14,7 @@ return {
 	bat       = {file = "assets/bat.png"},
 	pumpkin   = {file = "assets/pumpkin.png"},
 	lantern   = {file = "assets/lantern.png"},
+	fish      = {file = "assets/fish.png"},
+	bubble    = {file = "assets/bubble.png"},
+	kelp      = {file = "assets/kelp.png"},
 }
