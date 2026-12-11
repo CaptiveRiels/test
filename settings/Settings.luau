@@ -1,18 +1,19 @@
--- RLibrary · settings/Settings.luau · v1.5.0
--- UI animation (motion) and theme FX are independent. FX split into layer groups.
+-- RLibrary · settings/Settings.luau · v1.6.0
+-- Theme-declared controls: per-theme params persisted, applied to fx layers or library setters.
+-- gradient now passes through. Generic rows can be superseded by theme controls.
 
 local HS = game:GetService("HttpService")
-local M = {version = "1.5.0", name = "RLibrary.Settings"}
+local M = {version = "1.6.0", name = "RLibrary.Settings"}
 
 local DEFAULTS = {
 	scheme = "dark", theme = "mint", style = "default", font = "Gotham",
-	motion = true, blur = true,
-	glassWarp = 2, uiAlpha = nil, textColor = nil,
+	motion = true, blur = true, glassWarp = 2, uiAlpha = nil, textColor = nil,
 	textScale = 100, textOutline = true,
 	fxEnabled = true, fxIntensity = 70, fxSpeed = 100,
 	fxBack = true, fxMid = true, fxFront = true, fxRim = true,
 	radius = 12, btnRadius = 6, strokeW = 1, scale = 100,
 	compact = "auto", toggleKey = "RightShift", persist = true, perfMode = false,
+	_params = {},
 }
 
 local SPEC = {
@@ -21,8 +22,7 @@ local SPEC = {
 	accent = {kind="color?"}, strokeC = {kind="color?"}, textColor = {kind="color?"},
 	uiAlpha = {kind="number?", min=0, max=90, round=true},
 	textScale = {kind="number", min=80, max=130, round=true},
-	textOutline = {kind="bool"},
-	motion = {kind="bool"}, blur = {kind="bool"},
+	textOutline = {kind="bool"}, motion = {kind="bool"}, blur = {kind="bool"},
 	fxEnabled = {kind="bool"},
 	fxIntensity = {kind="number", min=0, max=100, round=true},
 	fxSpeed = {kind="number", min=25, max=200, round=true},
@@ -35,6 +35,7 @@ local SPEC = {
 	scale = {kind="number", min=70, max=130, round=true},
 	compact = {kind="enum", options={"auto","on","off"}},
 	toggleKey = {kind="keycode"},
+	_params = {kind="params"},
 }
 
 local FALLBACK_COLORS = {bg="07100C", side="0C1A14", card="12241C", line="1E3A2C", text="FFFFFF",
@@ -56,13 +57,14 @@ local FONT_DEFS = {
 
 local STYLE_ALPHA = {default = 0, transparent = 45, liquidglass = 70}
 local LAYOUT_KEYS = {"radius","buttonRadius","strokeWidth","spacing","padding","sidebarWidth",
-	"titleHeight","navHeight","tabBarHeight","windowSize","typography","fx"}
+	"titleHeight","navHeight","tabBarHeight","windowSize","typography","fx","gradient","controls"}
 
 local function copy(v) if type(v)~="table" then return v end local o={} for k,x in pairs(v) do o[k]=copy(x) end return o end
 local function merge(t,s)
 	if type(s)~="table" then return t end
 	for k,v in pairs(s) do
-		if type(v)=="table" and type(t[k])=="table" and k~="windowSize" and k~="fx" then merge(t[k],v) else t[k]=copy(v) end
+		if type(v)=="table" and type(t[k])=="table" and k~="windowSize" and k~="fx" and k~="gradient" and k~="controls" then merge(t[k],v)
+		else t[k]=copy(v) end
 	end
 	return t
 end
@@ -114,6 +116,52 @@ local function readState(file)
 	return (ok2 and type(data)=="table") and data or nil
 end
 local function sortedKeys(t) local l={} for k in pairs(t) do l[#l+1]=k end table.sort(l) return l end
+
+local function controlDefault(c)
+	if c.kind == "toggle" then return c.default == true end
+	return tonumber(c.default) or tonumber(c.min) or 0
+end
+
+local function applyControls(fx, controls, values)
+	if type(fx) ~= "table" or type(fx.layers) ~= "table" then return fx end
+	for _, c in ipairs(controls) do
+		local t = c.target
+		local v = values[c.key]
+		if type(t) == "table" and v ~= nil then
+			if t.op == "param" then
+				for _, layer in ipairs(fx.layers) do
+					if layer.kind == t.kind then
+						local val = v
+						if c.kind == "toggle" then val = (v == true) and t.on or t.off
+						elseif t.scale then val = v * t.scale end
+						layer[t.param] = val
+					end
+				end
+			elseif t.op == "count" then
+				local matching, sum = {}, 0
+				for _, layer in ipairs(fx.layers) do
+					if layer.kind == t.kind then
+						matching[#matching+1] = layer
+						sum += (tonumber(layer.count) or 0)
+					end
+				end
+				if sum > 0 and #matching > 0 then
+					local total, assigned = math.max(0, math.floor(v)), 0
+					for i, layer in ipairs(matching) do
+						local n
+						if i == #matching then n = math.max(0, total - assigned)
+						else
+							n = math.floor(total * (tonumber(layer.count) or 0)/sum + 0.5)
+							assigned += n
+						end
+						layer.count = n
+					end
+				end
+			end
+		end
+	end
+	return fx
+end
 
 M.DEFAULTS = DEFAULTS
 
@@ -198,6 +246,20 @@ function M.new(config)
 				if ok and typeof(item)=="EnumItem" then return true, value end
 			end
 			return false, "bad_keycode"
+		elseif spec.kind == "params" then
+			local out = {}
+			if type(value) == "table" then
+				for tid, kv in pairs(value) do
+					if type(tid)=="string" and type(kv)=="table" then
+						local o = {}
+						for k, v in pairs(kv) do
+							if type(k)=="string" and (type(v)=="number" or type(v)=="boolean") then o[k]=v end
+						end
+						out[tid]=o
+					end
+				end
+			end
+			return true, out
 		end
 		return false, "unhandled"
 	end
@@ -217,6 +279,55 @@ function M.new(config)
 		if preset then return preset end
 		local def = self.styles[styleId]
 		return math.floor(((def and def.window) or 0) * 100 + 0.5)
+	end
+
+	function self:controlsFor(themeId)
+		local def = self.themes[themeId]
+		local list = (def and type(def.controls)=="table") and def.controls or {}
+		local stored = (self.state._params and self.state._params[themeId]) or {}
+		local values = {}
+		for _, c in ipairs(list) do
+			local v = stored[c.key]
+			if v == nil then v = controlDefault(c) end
+			if c.kind == "toggle" then v = v == true
+			else
+				v = tonumber(v) or controlDefault(c)
+				v = math.clamp(v, tonumber(c.min) or 0, tonumber(c.max) or 100)
+				if c.round ~= false then v = math.floor(v + 0.5) end
+			end
+			values[c.key] = v
+		end
+		return list, values
+	end
+
+	function self:setParam(key, value)
+		local themeId = self.state.theme
+		local list = self:controlsFor(themeId)
+		local spec
+		for _, c in ipairs(list) do if c.key == key then spec = c break end end
+		if not spec then return false, "unknown_param" end
+		local v
+		if spec.kind == "toggle" then v = value == true
+		else
+			v = tonumber(value); if not v then return false, "not_number" end
+			v = math.clamp(v, tonumber(spec.min) or 0, tonumber(spec.max) or 100)
+			if spec.round ~= false then v = math.floor(v + 0.5) end
+		end
+		self.state._params = self.state._params or {}
+		self.state._params[themeId] = self.state._params[themeId] or {}
+		if self.state._params[themeId][key] == v then return true end
+		self.state._params[themeId][key] = v
+		self:apply("param:"..key)
+		self:_persist()
+		return true
+	end
+
+	function self:resetParams(themeId)
+		themeId = themeId or self.state.theme
+		if self.state._params then self.state._params[themeId] = nil end
+		self:apply("paramsReset")
+		self:_persist()
+		return true
 	end
 
 	function self:resolve()
@@ -241,7 +352,22 @@ function M.new(config)
 		}
 		if st.strokeC then theme.strokeColor = st.strokeC end
 		for _, k in ipairs(LAYOUT_KEYS) do
-			if k~="radius" and k~="buttonRadius" and k~="strokeWidth" and def[k] ~= nil then theme[k] = copy(def[k]) end
+			if k~="radius" and k~="buttonRadius" and k~="strokeWidth" and k~="controls" and def[k] ~= nil then
+				theme[k] = copy(def[k])
+			end
+		end
+
+		local controls, values = self:controlsFor(themeId)
+		local setters, superseded = {}, {}
+		if #controls > 0 then
+			theme.fx = applyControls(copy(theme.fx), controls, values)
+			for _, c in ipairs(controls) do
+				local t = c.target
+				if type(t)=="table" and t.op == "setter" and type(t.name)=="string" then
+					setters[t.name] = values[c.key]
+					superseded[t.name] = true
+				end
+			end
 		end
 
 		local styleId = st.style
@@ -251,6 +377,8 @@ function M.new(config)
 			blur, motion, fxOn = false, false, false
 			if styleId == "liquidglass" then styleId = self.styles.transparent and "transparent" or styleId end
 		end
+		if setters.fxIntensity ~= nil then fxIntensity = setters.fxIntensity end
+		if setters.fxSpeed ~= nil then fxSpeed = setters.fxSpeed end
 
 		local alpha = st.uiAlpha
 		if alpha == nil then alpha = self:presetAlpha(styleId) end
@@ -269,6 +397,7 @@ function M.new(config)
 			textScale = st.textScale, textOutline = st.textOutline, textColor = st.textColor,
 			fxEnabled = fxOn, fxIntensity = fxIntensity, fxSpeed = fxSpeed, hasFx = hasFx,
 			fxGroups = {back = st.fxBack ~= false, mid = st.fxMid ~= false, front = st.fxFront ~= false, rim = st.fxRim ~= false},
+			themeControls = controls, themeValues = values, themeSetters = setters, superseded = superseded,
 			blur = blur, motion = motion,
 			scale = st.scale/100, toggleKey = st.toggleKey,
 			compact = st.compact, scheme = st.scheme, themeId = themeId,
@@ -413,7 +542,8 @@ function M.new(config)
 	function self:export()
 		return HS:JSONEncode({module = M.name, version = M.version, state = self.state,
 			resolved = self.resolved and {themeId = self.resolved.themeId, styleId = self.resolved.styleId,
-				glassWarp = self.resolved.glassWarp, uiAlpha = self.resolved.uiAlpha, hasFx = self.resolved.hasFx}})
+				glassWarp = self.resolved.glassWarp, uiAlpha = self.resolved.uiAlpha, hasFx = self.resolved.hasFx,
+				controls = #self.resolved.themeControls}})
 	end
 
 	function self:import(payload)
