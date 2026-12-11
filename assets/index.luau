@@ -1,6 +1,5 @@
--- RLibrary · assets/index.luau · v1.2.0
--- Drop PNGs into assets/ and list them here. Missing files are generated procedurally.
--- Export SVG at 4x target size, transparent background. PNG/JPG only.
+-- RLibrary · assets/index.luau · v1.3.0
+-- Particles + full-screen textures. Missing files are generated procedurally.
 
 return {
 	snowflake = {file = "assets/snowflake.png"},
@@ -17,4 +16,8 @@ return {
 	fish      = {file = "assets/fish.png"},
 	bubble    = {file = "assets/bubble.png"},
 	kelp      = {file = "assets/kelp.png"},
+	water     = {file = "assets/water.png"},
+	caustics  = {file = "assets/caustics.png"},
+	rays      = {file = "assets/rays.png"},
+	vignette  = {file = "assets/vignette.png"},
 }
