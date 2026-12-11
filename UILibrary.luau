@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.13.0
--- Adds interactive FX: water (bands + light shafts), school (click-to-flee agents),
--- ripple (ambient + click rings), sway (anchored plants). Pointer-aware, chain scare.
+-- RLibrary · UILibrary.luau · v0.14.0
+-- Adds tab:group() dynamic sections (theme-specific tuning), debounced FX rebuild,
+-- zero-count layers, gradient passthrough. Everything else as v0.13.0.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,19 +10,14 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.13.0", name = "RLibrary", instances = {}}
+local M = {version = "0.14.0", name = "RLibrary", instances = {}}
 
 local BASE = {
-	colors = {
-		bg = "07100C", side = "0C1A14", card = "12241C",
-		line = "1E3A2C", text = "FFFFFF", muted = "B8D8C6",
-		faint = "8FB8A2", accent = "00E58A", accent2 = "00B3FF",
-		good = "00E58A", warn = "FFC53D", bad = "FF3B4E", info = "3DA5FF",
-	},
+	colors = {bg="07100C", side="0C1A14", card="12241C", line="1E3A2C", text="FFFFFF", muted="B8D8C6",
+		faint="8FB8A2", accent="00E58A", accent2="00B3FF", good="00E58A", warn="FFC53D", bad="FF3B4E", info="3DA5FF"},
 	radius = 12, buttonRadius = 6, strokeWidth = 1, spacing = 8, padding = 14,
 	sidebarWidth = 150, titleHeight = 50, navHeight = 34, tabBarHeight = 42,
-	windowSize = {580, 400},
-	font = Enum.Font.Gotham, boldFont = Enum.Font.GothamBold,
+	windowSize = {580, 400}, font = Enum.Font.Gotham, boldFont = Enum.Font.GothamBold,
 	typography = {title = 14, subtitle = 10, body = 11, caption = 9, desc = 9},
 }
 
@@ -34,20 +29,23 @@ local THEMES = {
 }
 
 local STYLES = {
-	default     = {window = 0,    sidebar = 0,    card = 0,    stroke = 0.3,  blur = 0},
-	transparent = {window = 0.45, sidebar = 0.30, card = 0.16, stroke = 0.45, blur = 0},
-	liquidglass = {window = 0.7,  sidebar = 0.5,  card = 0.25, stroke = 0.35, blur = 0, frost = true, glassTag = "LiquidGlass", glassWarp = 2},
+	default     = {window=0,    sidebar=0,    card=0,    stroke=0.3,  blur=0},
+	transparent = {window=0.45, sidebar=0.30, card=0.16, stroke=0.45, blur=0},
+	liquidglass = {window=0.7,  sidebar=0.5,  card=0.25, stroke=0.35, blur=0, frost=true, glassTag="LiquidGlass", glassWarp=2},
 }
 
 M.BASE, M.THEMES, M.STYLES = BASE, THEMES, STYLES
 
 local REPLACE_KEYS = {windowSize=true, fx=true, layers=true, anchors=true, size=true, speed=true,
-	spin=true, swaySpeed=true, width=true, height=true}
+	spin=true, swaySpeed=true, width=true, height=true, controls=true, gradient=true}
 
-local FX_GROUP_Z = {back = 1, mid = 2, front = 3, rim = 4}
+local FX_GROUP_Z = {back=1, mid=2, front=3, rim=4}
 local FX_GROUP_DEFAULT = {fall="mid", float="mid", twinkle="mid", blink="front", pumpkin="front",
 	sweep="back", glow="rim", water="back", school="front", ripple="front", sway="front"}
-local FX_GROUP_ORDER = {"back", "mid", "front", "rim"}
+local FX_GROUP_ORDER = {"back","mid","front","rim"}
+
+local ELEMENT_NAMES = {"section","label","toggle","slider","button","dropdown","input","keybind",
+	"divider","progress","stat","colorpicker","console"}
 
 local function copy(v)
 	if type(v) ~= "table" then return v end
@@ -414,7 +412,7 @@ function M.new(config)
 		fxEnabled = config.fx ~= false,
 		fxIntensity = math.clamp(tonumber(config.fxIntensity) or 0.7, 0, 1),
 		fxSpeed = math.clamp(tonumber(config.fxSpeed) or 1, 0.25, 2),
-		fxGroups = {back = true, mid = true, front = true, rim = true},
+		fxGroups = {back=true, mid=true, front=true, rim=true},
 		compactMode = config.compact,
 		resolveAsset = config.resolveAsset,
 		gradientOverride = nil,
@@ -472,7 +470,7 @@ function M.new(config)
 	end
 
 	local minimized, normalSize = false, nil
-	local layout, keepInside, applyVisuals, scheduleApply, refreshFx
+	local layout, keepInside, applyVisuals, scheduleApply, refreshFx, fxActive
 	local compact = false
 
 	local function gap() return math.max(4, math.floor((theme.padding or 14) * 0.45)) end
@@ -714,8 +712,7 @@ function M.new(config)
 	self._styleSig = styleSig()
 
 	-- ═══════════ THEME FX ═══════════
-	local pointer = {x = 0.5, y = 0.5, active = false}
-
+	local pointer = {x=0.5, y=0.5, active=false}
 	local function fxColor(spec) return toColor(spec and spec.color) or self.theme.color3.accent end
 	local function setAlpha(obj, alpha)
 		if obj:IsA("ImageLabel") then obj.ImageTransparency = 1 - alpha
@@ -803,7 +800,7 @@ function M.new(config)
 				elseif img and not isAssetURL(img) then img = nil end
 
 				if kind == "fall" or kind == "float" then
-					local n = math.clamp(math.floor(tonumber(spec.count) or 16), 1, 90)
+					local n = math.clamp(math.floor(tonumber(spec.count) or 16), 0, 90)
 					local vMin, vMax = range(spec.speed, 0.08)
 					local vSMin, vSMax = range(spec.swaySpeed, 0.9)
 					local rMin, rMax = range(spec.spin, 30)
@@ -816,7 +813,7 @@ function M.new(config)
 					end
 
 				elseif kind == "twinkle" then
-					local n = math.clamp(math.floor(tonumber(spec.count) or 20), 1, 120)
+					local n = math.clamp(math.floor(tonumber(spec.count) or 20), 0, 120)
 					local pMin, pMax = range(spec.speed, 1.6)
 					for _ = 1, n do
 						local size = rand(sMin, sMax)
@@ -886,7 +883,7 @@ function M.new(config)
 				elseif kind == "ripple" then
 					rippleCont = cont
 					items[#items+1] = {kind="rippleSrc", group=group, obj=cont, timer=rand(0,1),
-						rate=math.max(0.05, tonumber(spec.rate) or 0.6), rMin=sMin, rMax=sMax,
+						rate=math.max(0.02, tonumber(spec.rate) or 0.6), rMin=sMin, rMax=sMax,
 						base=o, col=col, follow=spec.color==nil}
 
 				elseif kind == "sway" then
@@ -910,8 +907,8 @@ function M.new(config)
 					end
 
 				elseif kind == "school" then
-					interactive = true
-					local n = math.clamp(math.floor(tonumber(spec.count) or 6), 1, 30)
+					local n = math.clamp(math.floor(tonumber(spec.count) or 6), 0, 30)
+					if n > 0 then interactive = true end
 					local vMin, vMax = range(spec.speed, 0.08)
 					for _ = 1, n do
 						local len = rand(sMin, sMax)
@@ -1041,10 +1038,8 @@ function M.new(config)
 				end
 				if it.flee > 0 then it.flee = math.max(0, it.flee - dt) end
 				local sp = it.speed * (1 + (it.flee / math.max(0.01, it.fleeTime)) * it.fleeBoost)
-				local vx = math.cos(it.heading) * sp
-				local vy = math.sin(it.heading) * sp * 0.55
-				it.x += vx * dt * rate
-				it.y += vy * dt * rate
+				it.x += math.cos(it.heading) * sp * dt * rate
+				it.y += math.sin(it.heading) * sp * 0.55 * dt * rate
 				if it.x < 0.05 then it.x = 0.05; it.heading = math.pi - it.heading end
 				if it.x > 0.95 then it.x = 0.95; it.heading = math.pi - it.heading end
 				if it.y < 0.08 then it.y = 0.08; it.heading = -it.heading end
@@ -1058,7 +1053,7 @@ function M.new(config)
 		end
 	end
 
-	function fxActive()
+	fxActive = function()
 		return self.fxEnabled and self.fxIntensity > 0 and self._fx ~= nil and #self._fx.items > 0
 	end
 	local function syncFx()
@@ -1097,10 +1092,23 @@ function M.new(config)
 		sig = (ok and sig or "none") .. "|" .. groupSig()
 		if sig ~= self._fxSig then
 			self._fxSig = sig
-			buildFx()
+			if self._fx == nil then
+				buildFx()
+			else
+				self._fxDirty = true
+				if not self._fxQueued then
+					self._fxQueued = true
+					task.delay(0.09, function()
+						self._fxQueued = false
+						if self.alive and self._fxDirty then
+							self._fxDirty = false
+							buildFx(); recolorFx(); syncFx()
+						end
+					end)
+				end
+			end
 		end
-		recolorFx()
-		syncFx()
+		recolorFx(); syncFx()
 	end
 
 	-- popups
@@ -1126,52 +1134,18 @@ function M.new(config)
 	end
 	connect(UIS.InputBegan, function(input) if input.KeyCode == Enum.KeyCode.Escape and self.popup then closePopup() end end)
 
-	-- tabs
-	function self:tab(name, opts)
-		assert(type(name)=="string" and name ~= "", "Tab name must be a non-empty string")
-		assert(not self.tabMap[name], "Duplicate tab: "..name)
-		opts = opts or {}
-		local page = make("ScrollingFrame", {Name=name, Size=UDim2.fromScale(1,1), Visible=false, BackgroundTransparency=1,
-			BorderSizePixel=0, ScrollBarThickness=5, ScrollBarImageColor3=theme.color3.accent, ScrollBarImageTransparency=0.25,
-			AutomaticCanvasSize=Enum.AutomaticSize.Y, CanvasSize=UDim2.new()}, self.content)
-		local pad = make("UIPadding", {PaddingTop=UDim.new(0,theme.padding), PaddingBottom=UDim.new(0,theme.padding+14),
-			PaddingLeft=UDim.new(0,theme.padding), PaddingRight=UDim.new(0,theme.padding)}, page)
-		local lay = make("UIListLayout", {Padding=UDim.new(0,theme.spacing), SortOrder=Enum.SortOrder.LayoutOrder}, page)
-		local hasIcon = opts.icon ~= nil
-		local navBtn = make("TextButton", {Name=name, Size=UDim2.new(1,0,0,theme.navHeight), BackgroundColor3=theme.color3.side,
-			BackgroundTransparency=style.sidebar, BorderSizePixel=0, Text=name, TextSize=theme.typography.body, Font=theme.font,
-			TextColor3=theme.color3.muted, TextXAlignment=Enum.TextXAlignment.Left, TextTruncate=Enum.TextTruncate.AtEnd,
-			AutoButtonColor=true, LayoutOrder=#self.tabs+1}, self.nav)
-		make("UIPadding", {PaddingLeft=UDim.new(0, hasIcon and 36 or 10)}, navBtn)
-		corner(navBtn, theme.buttonRadius, "btn")
-		local iconNav = nil
-		if hasIcon then
-			iconNav = icon(opts.icon, 18, "muted", navBtn, false)
-			if iconNav then iconNav.AnchorPoint = Vector2.new(0,0.5); iconNav.Position = UDim2.new(0,10,0.5,0) end
+	-- ═══════════ ELEMENT BUILDERS (reusable for groups) ═══════════
+	local function makeElements(parentObj, clampPage, counter)
+		local E = {_handles = {}}
+		local function ord()
+			counter.n += 1
+			return counter.n
 		end
-		local tabBtn = make("TextButton", {Name=name, Size=UDim2.fromOffset(0,32), AutomaticSize=Enum.AutomaticSize.X,
-			BackgroundColor3=theme.color3.side, BackgroundTransparency=style.sidebar, BorderSizePixel=0, Text=name,
-			TextSize=theme.typography.body, Font=theme.font, TextColor3=theme.color3.muted, AutoButtonColor=true, LayoutOrder=#self.tabs+1}, self.tabBar)
-		make("UIPadding", {PaddingLeft=UDim.new(0, hasIcon and 34 or 14), PaddingRight=UDim.new(0,14)}, tabBtn)
-		corner(tabBtn, theme.buttonRadius, "btn")
-		local iconBar = nil
-		if hasIcon and iconNav then
-			iconBar = icon(opts.icon, 16, "muted", tabBtn, false)
-			if iconBar then iconBar.AnchorPoint = Vector2.new(0,0.5); iconBar.Position = UDim2.new(0,12,0.5,0) end
-		end
-		local tab = {name=name, page=page, nav=navBtn, tabBtn=tabBtn, pad=pad, layout=lay, iconNav=iconNav, iconBar=iconBar}
+		local function track(h) E._handles[#E._handles+1] = h; return h end
+		function E._reset() counter.n = 0 end
 
-		tab.section = function(_, text, sopts)
-			sopts = sopts or {}
-			local wrap = make("Frame", {Size=UDim2.new(1,0,0,24), BackgroundTransparency=1}, page)
-			local sIcon = sopts.icon and icon(sopts.icon, 16, "accent", wrap, true) or nil
-			if sIcon then sIcon.AnchorPoint = Vector2.new(0,0.5); sIcon.Position = UDim2.new(0,0,0.5,0) end
-			label(wrap, text, UDim2.new(1, sIcon and -22 or 0, 0, 24), UDim2.fromOffset(sIcon and 22 or 0, 0), 13, "text", true)
-			return wrap
-		end
-		tab.label = function(_, text) return label(page, text, UDim2.new(1,0,0,18), UDim2.new(), theme.typography.body, "muted") end
 		local function row(height)
-			local card = make("Frame", {Size=UDim2.new(1,0,0,height), BorderSizePixel=0}, page)
+			local card = make("Frame", {Size=UDim2.new(1,0,0,height), BorderSizePixel=0, LayoutOrder=ord()}, parentObj)
 			corner(card, theme.buttonRadius+2, "btn", 2); tint(card, "BackgroundColor3", "card", "card")
 			return card
 		end
@@ -1180,25 +1154,38 @@ function M.new(config)
 			if desc then label(card, desc, UDim2.new(1,-(rightPad or 24),0,15), UDim2.fromOffset(12,29), theme.typography.desc, "faint") end
 		end
 
-		tab.toggle = function(_, text, value, callback, desc)
+		function E.section(text, sopts)
+			sopts = sopts or {}
+			local wrap = make("Frame", {Size=UDim2.new(1,0,0,24), BackgroundTransparency=1, LayoutOrder=ord()}, parentObj)
+			local sIcon = sopts.icon and icon(sopts.icon, 16, "accent", wrap, true) or nil
+			if sIcon then sIcon.AnchorPoint = Vector2.new(0,0.5); sIcon.Position = UDim2.new(0,0,0.5,0) end
+			label(wrap, text, UDim2.new(1, sIcon and -22 or 0, 0, 24), UDim2.fromOffset(sIcon and 22 or 0, 0), 13, "text", true)
+			return wrap
+		end
+		function E.label(text)
+			local l = label(parentObj, text, UDim2.new(1,0,0,18), UDim2.new(), theme.typography.body, "muted")
+			l.LayoutOrder = ord()
+			return l
+		end
+		function E.toggle(text, value, callback, desc)
 			local card = row(desc and 56 or 44); head(card, text, desc, 72)
-			local track = make("TextButton", {Size=UDim2.fromOffset(40,22), Position=UDim2.new(1,-52,0,desc and 17 or 11), BorderSizePixel=0, Text="", AutoButtonColor=false}, card)
-			corner(track, 11)
-			local knob = make("Frame", {Size=UDim2.fromOffset(16,16), Position=UDim2.fromOffset(3,3), BorderSizePixel=0}, track)
+			local track_ = make("TextButton", {Size=UDim2.fromOffset(40,22), Position=UDim2.new(1,-52,0,desc and 17 or 11), BorderSizePixel=0, Text="", AutoButtonColor=false}, card)
+			corner(track_, 11)
+			local knob = make("Frame", {Size=UDim2.fromOffset(16,16), Position=UDim2.fromOffset(3,3), BorderSizePixel=0}, track_)
 			corner(knob, 8)
-			local handle = {label=text, kind="toggle", value=value==true, callback=callback, root=card, page=page}
+			local handle = {label=text, kind="toggle", value=value==true, callback=callback, root=card, page=clampPage}
 			handle.apply = function(on)
-				track.BackgroundColor3 = on and theme.color3.accent or theme.color3.line
-				track.BackgroundTransparency = math.min(style.card, 0.12)
+				track_.BackgroundColor3 = on and theme.color3.accent or theme.color3.line
+				track_.BackgroundTransparency = math.min(style.card, 0.12)
 				knob.BackgroundColor3 = on and theme.color3.bg or theme.color3.text
 				local target = UDim2.fromOffset(on and 21 or 3, 3)
 				if self.motion then tween(knob, TweenInfo.new(0.12), {Position=target}) else knob.Position = target end
 			end
-			register(handle)
-			connect(track.Activated, function() handle.set(not handle.value) end)
+			register(handle); track(handle)
+			connect(track_.Activated, function() handle.set(not handle.value) end)
 			return handle
 		end
-		tab.slider = function(_, text, min, max, value, callback, desc)
+		function E.slider(text, min, max, value, callback, desc)
 			min, max = tonumber(min) or 0, tonumber(max) or 100
 			if max <= min then max = min + 1 end
 			local card = row(desc and 70 or 54)
@@ -1207,19 +1194,19 @@ function M.new(config)
 			display.TextXAlignment = Enum.TextXAlignment.Right
 			if desc then label(card, desc, UDim2.new(1,-24,0,15), UDim2.fromOffset(12,28), theme.typography.desc, "faint") end
 			local trackY = desc and 50 or 34
-			local track = make("Frame", {Size=UDim2.new(1,-24,0,6), Position=UDim2.fromOffset(12,trackY), BorderSizePixel=0}, card)
-			corner(track,3); tint(track,"BackgroundColor3","line","card")
-			local fill = make("Frame", {Size=UDim2.fromScale(0,1), BorderSizePixel=0}, track)
+			local tr = make("Frame", {Size=UDim2.new(1,-24,0,6), Position=UDim2.fromOffset(12,trackY), BorderSizePixel=0}, card)
+			corner(tr,3); tint(tr,"BackgroundColor3","line","card")
+			local fill = make("Frame", {Size=UDim2.fromScale(0,1), BorderSizePixel=0}, tr)
 			corner(fill,3); tint(fill,"BackgroundColor3","accent")
 			local hit = make("TextButton", {Size=UDim2.new(1,-12,0,28), Position=UDim2.fromOffset(6,trackY-11), BackgroundTransparency=1, Text="", AutoButtonColor=false}, card)
-			local handle = {label=text, kind="slider", min=min, max=max, value=math.clamp(tonumber(value) or min, min, max), callback=callback, root=card, page=page}
+			local handle = {label=text, kind="slider", min=min, max=max, value=math.clamp(tonumber(value) or min, min, max), callback=callback, root=card, page=clampPage}
 			handle.apply = function(v)
 				display.Text = tostring(math.floor(v*100+0.5)/100)
 				fill.Size = UDim2.fromScale((v-min)/(max-min), 1)
 			end
-			register(handle)
+			register(handle); track(handle)
 			local function update(x)
-				local p = math.clamp((x - track.AbsolutePosition.X)/math.max(1, track.AbsoluteSize.X), 0, 1)
+				local p = math.clamp((x - tr.AbsolutePosition.X)/math.max(1, tr.AbsoluteSize.X), 0, 1)
 				handle.set(min + (max-min)*p)
 			end
 			connect(hit.InputBegan, function(input)
@@ -1229,9 +1216,10 @@ function M.new(config)
 			end)
 			return handle
 		end
-		tab.button = function(_, text, callback, bopts)
+		function E.button(text, callback, bopts)
 			bopts = bopts or {}
-			local b = make("TextButton", {Size=UDim2.new(1,0,0,38), Text=text, TextSize=theme.typography.body, Font=theme.font, BorderSizePixel=0, AutoButtonColor=true}, page)
+			local b = make("TextButton", {Size=UDim2.new(1,0,0,38), Text=text, TextSize=theme.typography.body,
+				Font=theme.font, BorderSizePixel=0, AutoButtonColor=true, LayoutOrder=ord()}, parentObj)
 			corner(b, theme.buttonRadius+2, "btn", 2); tint(b,"BackgroundColor3","card","card")
 			self.labels[#self.labels+1] = {item=b, color="text", bold=false, size=theme.typography.body}
 			if bopts.icon then
@@ -1241,10 +1229,10 @@ function M.new(config)
 			connect(b.Activated, function() run(callback) end)
 			return b
 		end
-		tab.dropdown = function(_, text, choices, value, callback, desc)
+		function E.dropdown(text, choices, value, callback, desc)
 			if type(choices) ~= "table" or #choices == 0 then error("Dropdown needs a non-empty array", 2) end
 			local card = row(desc and 58 or 54)
-			local handle = {label=text, kind="dropdown", choices=choices, value=value or choices[1], callback=callback, root=card, page=page}
+			local handle = {label=text, kind="dropdown", choices=choices, value=value or choices[1], callback=callback, root=card, page=clampPage}
 			if not table.find(handle.choices, handle.value) then handle.value = handle.choices[1] end
 			local pick
 			if desc then
@@ -1295,11 +1283,11 @@ function M.new(config)
 				if not table.find(nc, handle.value) then handle.set(nc[1]) end
 				return true
 			end
-			register(handle)
+			register(handle); track(handle)
 			connect(pick.Activated, openPopup)
 			return handle
 		end
-		tab.input = function(_, text, placeholder, callback, desc)
+		function E.input(text, placeholder, callback, desc)
 			local card = row(desc and 70 or 52)
 			label(card, text, UDim2.new(1,-60,0,18), UDim2.fromOffset(12,6), theme.typography.body, "text")
 			if desc then label(card, desc, UDim2.new(1,-24,0,15), UDim2.fromOffset(12,26), theme.typography.desc, "faint") end
@@ -1310,22 +1298,22 @@ function M.new(config)
 			corner(field, theme.buttonRadius, "btn"); tint(field,"BackgroundColor3","side","sidebar")
 			make("UIPadding", {PaddingLeft=UDim.new(0,8)}, field)
 			self.labels[#self.labels+1] = {item=field, color="text", bold=false, size=theme.typography.body}
-			local handle = {label=text, kind="input", value="", callback=callback, root=card, page=page}
+			local handle = {label=text, kind="input", value="", callback=callback, root=card, page=clampPage}
 			handle.apply = function(v) field.Text = tostring(v) end
-			register(handle)
+			register(handle); track(handle)
 			connect(field.FocusLost, function() handle.set(field.Text) end)
 			return handle
 		end
-		tab.keybind = function(_, text, value, callback, desc)
+		function E.keybind(text, value, callback, desc)
 			local card = row(desc and 56 or 44); head(card, text, desc, 116)
 			local capture = false
 			local box = make("TextButton", {Size=UDim2.fromOffset(98,28), Position=UDim2.new(1,-110,0,desc and 14 or 8),
 				BorderSizePixel=0, Text="...", TextSize=10, Font=theme.font, TextColor3=theme.color3.muted, AutoButtonColor=true}, card)
 			corner(box, theme.buttonRadius, "btn"); tint(box,"BackgroundColor3","side","sidebar")
 			self.labels[#self.labels+1] = {item=box, color="muted", bold=false, size=10}
-			local handle = {label=text, kind="keybind", value=type(value)=="string" and value or "None", callback=callback, root=card, page=page}
+			local handle = {label=text, kind="keybind", value=type(value)=="string" and value or "None", callback=callback, root=card, page=clampPage}
 			handle.apply = function(v) if not capture then box.Text = tostring(v) end end
-			register(handle)
+			register(handle); track(handle)
 			connect(box.Activated, function() capture = true; box.Text = "press a key…" end)
 			connect(UIS.InputBegan, function(input, processed)
 				if not capture then return end
@@ -1340,31 +1328,31 @@ function M.new(config)
 			end)
 			return handle
 		end
-		tab.divider = function(_)
-			local line = make("Frame", {Size=UDim2.new(1,0,0,1), BorderSizePixel=0}, page)
+		function E.divider()
+			local line = make("Frame", {Size=UDim2.new(1,0,0,1), BorderSizePixel=0, LayoutOrder=ord()}, parentObj)
 			tint(line, "BackgroundColor3", "line")
 			return line
 		end
-		tab.progress = function(_, text, value)
+		function E.progress(text, value)
 			local card = row(44)
 			label(card, text, UDim2.new(1,-56,0,18), UDim2.fromOffset(12,4), theme.typography.body, "text")
 			local pct = label(card, "0%", UDim2.fromOffset(44,18), UDim2.new(1,-56,0,4), theme.typography.body, "accent", true)
 			pct.TextXAlignment = Enum.TextXAlignment.Right
-			local track = make("Frame", {Size=UDim2.new(1,-24,0,6), Position=UDim2.fromOffset(12,28), BorderSizePixel=0}, card)
-			corner(track,3); tint(track,"BackgroundColor3","line")
-			local fill = make("Frame", {Size=UDim2.fromScale(0,1), BorderSizePixel=0}, track)
+			local tr = make("Frame", {Size=UDim2.new(1,-24,0,6), Position=UDim2.fromOffset(12,28), BorderSizePixel=0}, card)
+			corner(tr,3); tint(tr,"BackgroundColor3","line")
+			local fill = make("Frame", {Size=UDim2.fromScale(0,1), BorderSizePixel=0}, tr)
 			corner(fill,3); tint(fill,"BackgroundColor3","accent")
-			local handle = {label=text, kind="progress", min=0, max=1, value=math.clamp(tonumber(value) or 0,0,1), root=card, page=page}
+			local handle = {label=text, kind="progress", min=0, max=1, value=math.clamp(tonumber(value) or 0,0,1), root=card, page=clampPage}
 			handle.apply = function(v) fill.Size = UDim2.fromScale(v,1); pct.Text = tostring(math.floor(v*100+0.5)).."%" end
-			register(handle)
+			register(handle); track(handle)
 			return handle
 		end
-		tab.stat = function(_, text, value)
+		function E.stat(text, value)
 			local card = row(38)
 			label(card, text, UDim2.new(1,-96,0,18), UDim2.fromOffset(12,10), theme.typography.body, "muted")
 			local val = label(card, "", UDim2.fromOffset(88,20), UDim2.new(1,-100,0,9), 15, "accent", true)
 			val.TextXAlignment = Enum.TextXAlignment.Right
-			local handle = {label=text, kind="stat", value=tonumber(value) or 0, root=card, page=page}
+			local handle = {label=text, kind="stat", value=tonumber(value) or 0, root=card, page=clampPage}
 			local function roll(from, to, t0)
 				if not self.motion then val.Text = tostring(math.floor(to*100+0.5)/100); return end
 				local a = math.clamp((os.clock()-t0)/0.25, 0, 1)
@@ -1372,22 +1360,22 @@ function M.new(config)
 				if a < 1 and val.Parent then task.defer(roll, from, to, t0) end
 			end
 			handle.apply = function(v) roll(tonumber(val.Text) or v, v, os.clock()) end
-			register(handle)
+			register(handle); track(handle)
 			return handle
 		end
-		tab.colorpicker = function(_, text, value, callback, desc)
+		function E.colorpicker(text, value, callback, desc)
 			local def = type(value)=="table" and value or {r=255,g=122,b=26,a=1}
 			local card = row(desc and 56 or 44); head(card, text, desc, 72)
 			local sw = make("TextButton", {Size=UDim2.fromOffset(40,26), Position=UDim2.new(1,-52,0,desc and 15 or 9), BorderSizePixel=0, Text="", AutoButtonColor=true}, card)
 			corner(sw, theme.buttonRadius, "btn")
 			make("UIStroke", {Color=theme.color3.line, Thickness=1, Transparency=0.25}, sw)
-			local handle = {label=text, kind="colorpicker", value=def, callback=callback, root=card, page=page}
+			local handle = {label=text, kind="colorpicker", value=def, callback=callback, root=card, page=clampPage}
 			local function paint(v) sw.BackgroundColor3 = Color3.fromRGB(v.r,v.g,v.b); sw.BackgroundTransparency = 1-(v.a or 1) end
 			handle.apply = function(v)
 				paint(v)
 				if handle._refresh and self.popupOwner == sw and self.popup and self.popup.Parent then handle._refresh(v) end
 			end
-			register(handle)
+			register(handle); track(handle)
 			local function open()
 				if self.popupOwner == sw then closePopup(); return end
 				local px, py = popupAnchor(sw, 244, 196, sw)
@@ -1462,8 +1450,8 @@ function M.new(config)
 			connect(sw.Activated, open)
 			return handle
 		end
-		tab.console = function(_, title)
-			local box = make("Frame", {Size=UDim2.new(1,0,0,150), BorderSizePixel=0}, page)
+		function E.console(title)
+			local box = make("Frame", {Size=UDim2.new(1,0,0,150), BorderSizePixel=0, LayoutOrder=ord()}, parentObj)
 			corner(box, theme.buttonRadius+2, "btn", 2); tint(box,"BackgroundColor3","bg")
 			if title then label(box, title, UDim2.new(1,-20,0,16), UDim2.fromOffset(10,6), 10, "muted") end
 			local out = make("ScrollingFrame", {Position=UDim2.fromOffset(0, title and 26 or 8), Size=UDim2.new(1,-16,1, title and -34 or -16),
@@ -1477,6 +1465,73 @@ function M.new(config)
 			end
 			function api:clear() for _, c in ipairs(out:GetChildren()) do if c:IsA("TextLabel") then c:Destroy() end end end
 			return api
+		end
+		return E
+	end
+
+	-- tabs
+	function self:tab(name, opts)
+		assert(type(name)=="string" and name ~= "", "Tab name must be a non-empty string")
+		assert(not self.tabMap[name], "Duplicate tab: "..name)
+		opts = opts or {}
+		local page = make("ScrollingFrame", {Name=name, Size=UDim2.fromScale(1,1), Visible=false, BackgroundTransparency=1,
+			BorderSizePixel=0, ScrollBarThickness=5, ScrollBarImageColor3=theme.color3.accent, ScrollBarImageTransparency=0.25,
+			AutomaticCanvasSize=Enum.AutomaticSize.Y, CanvasSize=UDim2.new()}, self.content)
+		local pad = make("UIPadding", {PaddingTop=UDim.new(0,theme.padding), PaddingBottom=UDim.new(0,theme.padding+14),
+			PaddingLeft=UDim.new(0,theme.padding), PaddingRight=UDim.new(0,theme.padding)}, page)
+		local lay = make("UIListLayout", {Padding=UDim.new(0,theme.spacing), SortOrder=Enum.SortOrder.LayoutOrder}, page)
+		local hasIcon = opts.icon ~= nil
+		local navBtn = make("TextButton", {Name=name, Size=UDim2.new(1,0,0,theme.navHeight), BackgroundColor3=theme.color3.side,
+			BackgroundTransparency=style.sidebar, BorderSizePixel=0, Text=name, TextSize=theme.typography.body, Font=theme.font,
+			TextColor3=theme.color3.muted, TextXAlignment=Enum.TextXAlignment.Left, TextTruncate=Enum.TextTruncate.AtEnd,
+			AutoButtonColor=true, LayoutOrder=#self.tabs+1}, self.nav)
+		make("UIPadding", {PaddingLeft=UDim.new(0, hasIcon and 36 or 10)}, navBtn)
+		corner(navBtn, theme.buttonRadius, "btn")
+		local iconNav = nil
+		if hasIcon then
+			iconNav = icon(opts.icon, 18, "muted", navBtn, false)
+			if iconNav then iconNav.AnchorPoint = Vector2.new(0,0.5); iconNav.Position = UDim2.new(0,10,0.5,0) end
+		end
+		local tabBtn = make("TextButton", {Name=name, Size=UDim2.fromOffset(0,32), AutomaticSize=Enum.AutomaticSize.X,
+			BackgroundColor3=theme.color3.side, BackgroundTransparency=style.sidebar, BorderSizePixel=0, Text=name,
+			TextSize=theme.typography.body, Font=theme.font, TextColor3=theme.color3.muted, AutoButtonColor=true, LayoutOrder=#self.tabs+1}, self.tabBar)
+		make("UIPadding", {PaddingLeft=UDim.new(0, hasIcon and 34 or 14), PaddingRight=UDim.new(0,14)}, tabBtn)
+		corner(tabBtn, theme.buttonRadius, "btn")
+		local iconBar = nil
+		if hasIcon and iconNav then
+			iconBar = icon(opts.icon, 16, "muted", tabBtn, false)
+			if iconBar then iconBar.AnchorPoint = Vector2.new(0,0.5); iconBar.Position = UDim2.new(0,12,0.5,0) end
+		end
+
+		local counter = {n = 0}
+		local E = makeElements(page, page, counter)
+		local tab = {name=name, page=page, nav=navBtn, tabBtn=tabBtn, pad=pad, layout=lay, iconNav=iconNav, iconBar=iconBar}
+		for _, k in ipairs(ELEMENT_NAMES) do tab[k] = E[k] end
+
+		function tab.group(title)
+			counter.n += 1
+			local frame = make("Frame", {Size=UDim2.new(1,0,0,0), AutomaticSize=Enum.AutomaticSize.Y,
+				BackgroundTransparency=1, LayoutOrder=counter.n}, page)
+			make("UIListLayout", {Padding=UDim.new(0,theme.spacing), SortOrder=Enum.SortOrder.LayoutOrder}, frame)
+			local gCounter = {n = 0}
+			local GE = makeElements(frame, page, gCounter)
+			local g = {frame = frame}
+			for _, k in ipairs(ELEMENT_NAMES) do g[k] = GE[k] end
+			function g.clear()
+				for _, h in ipairs(GE._handles) do
+					if self.handles[h.flag] == h then self.handles[h.flag] = nil end
+					if self.handles[h.label] == h then self.handles[h.label] = nil end
+					self.flags[h.flag] = nil
+				end
+				table.clear(GE._handles)
+				for _, c in ipairs(frame:GetChildren()) do
+					if not c:IsA("UIListLayout") and not c:IsA("UIPadding") then c:Destroy() end
+				end
+				gCounter.n = 0
+			end
+			function g.setVisible(v) frame.Visible = v ~= false end
+			if title then g.section(title) end
+			return g
 		end
 
 		connect(navBtn.Activated, function() self:select(tab) end)
@@ -1796,6 +1851,7 @@ function M.new(config)
 	end
 	function self:flush()
 		if not self.alive then return self end
+		if self._fxDirty then self._fxDirty = false; buildFx(); recolorFx(); syncFx() end
 		if self._applyQueued then self._applyQueued = false; applyVisuals() end
 		return self
 	end
