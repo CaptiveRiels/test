@@ -1,12 +1,12 @@
--- RLibrary · themes/aquarium.luau · v1.0.0
--- Living tank: drifting water bands, angled light shafts, rising bubbles,
--- three fish schools that flee on click (with chain scare), swaying kelp,
--- ambient ripples and a breathing cyan rim.
+-- RLibrary · themes/aquarium.luau · v1.1.0
+-- Living tank with its own tuning panel. Controls appear in Settings only while
+-- this theme is active, exactly like Glass Distortion appears only for liquidglass.
 --
--- school params: count size speed turnRate fleeTime fleeBoost fleeRadius avoidRadius skittish
--- water  params: bands shafts speed amplitude opacity shaftOpacity shaftColor
--- sway   params: anchors width height angle speed
--- ripple params: rate size opacity
+-- target ops:
+--   {op="setter", name="fxSpeed"|"fxIntensity"}      live, no rebuild
+--   {op="count",  kind="school"|"float", base=N}     redistributes total across layers
+--   {op="param",  kind="water", param="shafts"}      patches every matching layer
+--                                                    scale = multiplier, on/off for toggles
 
 return {
 	name = "Aquarium",
@@ -23,6 +23,40 @@ return {
 		accent = "0091B5", accent2 = "D1552E",
 		good = "0A9A4C", warn = "A87000", bad = "D31E32", info = "0091B5",
 	},
+
+	controls = {
+		{key = "population", label = "Fish Population", kind = "slider", min = 0, max = 24, default = 12,
+			desc = "Fish distributed across all three schools.",
+			target = {op = "count", kind = "school"}},
+		{key = "flow", label = "Water Flow", kind = "slider", min = 25, max = 200, default = 100,
+			desc = "Current strength — drives every animation.",
+			target = {op = "setter", name = "fxSpeed"}},
+		{key = "density", label = "Effect Density", kind = "slider", min = 0, max = 100, default = 70,
+			desc = "Visibility of water, bubbles and glow.",
+			target = {op = "setter", name = "fxIntensity"}},
+		{key = "bubbles", label = "Bubbles", kind = "slider", min = 0, max = 40, default = 18,
+			desc = "Rising bubble count.",
+			target = {op = "count", kind = "float"}},
+		{key = "shafts", label = "Light Shafts", kind = "slider", min = 0, max = 12, default = 5,
+			desc = "Angled sunbeams cutting through the water.",
+			target = {op = "param", kind = "water", param = "shafts"}},
+		{key = "turbulence", label = "Water Turbulence", kind = "slider", min = 0, max = 60, default = 22,
+			desc = "How far the water bands drift.",
+			target = {op = "param", kind = "water", param = "amplitude", scale = 0.001}},
+		{key = "caustics", label = "Caustic Bands", kind = "toggle", default = true,
+			desc = "Soft moving light bands across the tank.",
+			target = {op = "param", kind = "water", param = "opacity", on = 0.11, off = 0}},
+		{key = "kelp", label = "Kelp Sway", kind = "slider", min = 0, max = 20, default = 7,
+			desc = "Degrees the plants lean with the current.",
+			target = {op = "param", kind = "sway", param = "angle"}},
+		{key = "ripples", label = "Ripple Rate", kind = "slider", min = 0, max = 200, default = 50,
+			desc = "Ambient rings per minute.",
+			target = {op = "param", kind = "ripple", param = "rate", scale = 0.01}},
+		{key = "skittish", label = "Skittishness", kind = "slider", min = 0, max = 100, default = 45,
+			desc = "How hard fish dart away when clicked.",
+			target = {op = "param", kind = "school", param = "fleeBoost", scale = 0.08}},
+	},
+
 	fx = {layers = {
 		{kind = "water", bands = 6, shafts = 5, speed = 0.22, amplitude = 0.022,
 			opacity = 0.11, shaftOpacity = 0.075, color = "00D5FF", shaftColor = "BFE6F2"},
