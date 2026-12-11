@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.14.0
--- Adds tab:group() dynamic sections (theme-specific tuning), debounced FX rebuild,
--- zero-count layers, gradient passthrough. Everything else as v0.13.0.
+-- RLibrary · UILibrary.luau · v0.14.1
+-- Fix: element builders accept both colon and dot calls after the group refactor.
+-- Adds tab:group() dynamic sections, debounced FX rebuild, zero-count layers, gradient passthrough.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.14.0", name = "RLibrary", instances = {}}
+local M = {version = "0.14.1", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {bg="07100C", side="0C1A14", card="12241C", line="1E3A2C", text="FFFFFF", muted="B8D8C6",
@@ -46,6 +46,14 @@ local FX_GROUP_ORDER = {"back","mid","front","rim"}
 
 local ELEMENT_NAMES = {"section","label","toggle","slider","button","dropdown","input","keybind",
 	"divider","progress","stat","colorpicker","console"}
+
+-- accepts owner:method(...) and owner.method(...)
+local function bindMethod(owner, fn)
+	return function(first, ...)
+		if first == owner then return fn(...) end
+		return fn(first, ...)
+	end
+end
 
 local function copy(v)
 	if type(v) ~= "table" then return v end
@@ -507,7 +515,7 @@ function M.new(config)
 	end
 	local function label(parent, text, size, position, textSize, colorKey, bold)
 		local item = make("TextLabel", {
-			BackgroundTransparency = 1, Text = text, TextSize = textSize,
+			BackgroundTransparency = 1, Text = tostring(text), TextSize = textSize,
 			Font = bold and theme.boldFont or theme.font,
 			TextColor3 = theme.color3[colorKey or "text"],
 			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center,
@@ -1134,7 +1142,7 @@ function M.new(config)
 	end
 	connect(UIS.InputBegan, function(input) if input.KeyCode == Enum.KeyCode.Escape and self.popup then closePopup() end end)
 
-	-- ═══════════ ELEMENT BUILDERS (reusable for groups) ═══════════
+	-- ═══════════ ELEMENT BUILDERS ═══════════
 	local function makeElements(parentObj, clampPage, counter)
 		local E = {_handles = {}}
 		local function ord()
@@ -1155,7 +1163,7 @@ function M.new(config)
 		end
 
 		function E.section(text, sopts)
-			sopts = sopts or {}
+			sopts = type(sopts) == "table" and sopts or {}
 			local wrap = make("Frame", {Size=UDim2.new(1,0,0,24), BackgroundTransparency=1, LayoutOrder=ord()}, parentObj)
 			local sIcon = sopts.icon and icon(sopts.icon, 16, "accent", wrap, true) or nil
 			if sIcon then sIcon.AnchorPoint = Vector2.new(0,0.5); sIcon.Position = UDim2.new(0,0,0.5,0) end
@@ -1217,8 +1225,8 @@ function M.new(config)
 			return handle
 		end
 		function E.button(text, callback, bopts)
-			bopts = bopts or {}
-			local b = make("TextButton", {Size=UDim2.new(1,0,0,38), Text=text, TextSize=theme.typography.body,
+			bopts = type(bopts) == "table" and bopts or {}
+			local b = make("TextButton", {Size=UDim2.new(1,0,0,38), Text=tostring(text), TextSize=theme.typography.body,
 				Font=theme.font, BorderSizePixel=0, AutoButtonColor=true, LayoutOrder=ord()}, parentObj)
 			corner(b, theme.buttonRadius+2, "btn", 2); tint(b,"BackgroundColor3","card","card")
 			self.labels[#self.labels+1] = {item=b, color="text", bold=false, size=theme.typography.body}
@@ -1473,7 +1481,7 @@ function M.new(config)
 	function self:tab(name, opts)
 		assert(type(name)=="string" and name ~= "", "Tab name must be a non-empty string")
 		assert(not self.tabMap[name], "Duplicate tab: "..name)
-		opts = opts or {}
+		opts = type(opts) == "table" and opts or {}
 		local page = make("ScrollingFrame", {Name=name, Size=UDim2.fromScale(1,1), Visible=false, BackgroundTransparency=1,
 			BorderSizePixel=0, ScrollBarThickness=5, ScrollBarImageColor3=theme.color3.accent, ScrollBarImageTransparency=0.25,
 			AutomaticCanvasSize=Enum.AutomaticSize.Y, CanvasSize=UDim2.new()}, self.content)
@@ -1506,18 +1514,18 @@ function M.new(config)
 		local counter = {n = 0}
 		local E = makeElements(page, page, counter)
 		local tab = {name=name, page=page, nav=navBtn, tabBtn=tabBtn, pad=pad, layout=lay, iconNav=iconNav, iconBar=iconBar}
-		for _, k in ipairs(ELEMENT_NAMES) do tab[k] = E[k] end
+		for _, k in ipairs(ELEMENT_NAMES) do tab[k] = bindMethod(tab, E[k]) end
 
-		function tab.group(title)
+		local function makeGroup(title)
 			counter.n += 1
 			local frame = make("Frame", {Size=UDim2.new(1,0,0,0), AutomaticSize=Enum.AutomaticSize.Y,
 				BackgroundTransparency=1, LayoutOrder=counter.n}, page)
 			make("UIListLayout", {Padding=UDim.new(0,theme.spacing), SortOrder=Enum.SortOrder.LayoutOrder}, frame)
 			local gCounter = {n = 0}
 			local GE = makeElements(frame, page, gCounter)
-			local g = {frame = frame}
-			for _, k in ipairs(ELEMENT_NAMES) do g[k] = GE[k] end
-			function g.clear()
+			local grp = {frame = frame}
+			for _, k in ipairs(ELEMENT_NAMES) do grp[k] = bindMethod(grp, GE[k]) end
+			function grp.clear()
 				for _, h in ipairs(GE._handles) do
 					if self.handles[h.flag] == h then self.handles[h.flag] = nil end
 					if self.handles[h.label] == h then self.handles[h.label] = nil end
@@ -1529,10 +1537,11 @@ function M.new(config)
 				end
 				gCounter.n = 0
 			end
-			function g.setVisible(v) frame.Visible = v ~= false end
-			if title then g.section(title) end
-			return g
+			function grp.setVisible(v) frame.Visible = v ~= false end
+			if title then grp.section(title) end
+			return grp
 		end
+		tab.group = bindMethod(tab, makeGroup)
 
 		connect(navBtn.Activated, function() self:select(tab) end)
 		connect(tabBtn.Activated, function() self:select(tab) end)
