@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.12.0
--- Fix: syntax error from v0.11.2. Split UI animation (motion) from theme FX.
--- Theme FX now grouped into layers: back / mid / front / rim, each toggleable.
+-- RLibrary · UILibrary.luau · v0.13.0
+-- Adds interactive FX: water (bands + light shafts), school (click-to-flee agents),
+-- ripple (ambient + click rings), sway (anchored plants). Pointer-aware, chain scare.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.12.0", name = "RLibrary", instances = {}}
+local M = {version = "0.13.0", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {
@@ -28,7 +28,7 @@ local BASE = {
 
 local THEMES = {
 	mint = {},
-	violet = {colors = {bg="0B0714", side="130C22", card="1B1130", line="2E1C41", text="FFFFFF", muted="D6C6F5", faint="B49CE8", accent="9D4BFF", accent2="FF3DCB"}},
+	violet = {colors = {bg="0B0714", side="130C22", card="1B1130", line="2E1C4E", text="FFFFFF", muted="D6C6F5", faint="B49CE8", accent="9D4BFF", accent2="FF3DCB"}},
 	blue   = {colors = {bg="05090F", side="0A1220", card="0F1B2E", line="1B3050", text="FFFFFF", muted="C2DCF5", faint="93B8DC", accent="2E9BFF", accent2="00E0FF"}},
 	honey  = {colors = {bg="120C04", side="1C1408", card="261C0C", line="40301A", text="FFFFFF", muted="EBD6B4", faint="C9AE83", accent="FFA300", accent2="FF5C00"}},
 }
@@ -41,10 +41,12 @@ local STYLES = {
 
 M.BASE, M.THEMES, M.STYLES = BASE, THEMES, STYLES
 
-local REPLACE_KEYS = {windowSize=true, fx=true, layers=true, anchors=true, size=true, speed=true, spin=true, swaySpeed=true}
+local REPLACE_KEYS = {windowSize=true, fx=true, layers=true, anchors=true, size=true, speed=true,
+	spin=true, swaySpeed=true, width=true, height=true}
 
 local FX_GROUP_Z = {back = 1, mid = 2, front = 3, rim = 4}
-local FX_GROUP_DEFAULT = {fall="mid", float="mid", twinkle="mid", blink="front", pumpkin="front", sweep="back", glow="rim"}
+local FX_GROUP_DEFAULT = {fall="mid", float="mid", twinkle="mid", blink="front", pumpkin="front",
+	sweep="back", glow="rim", water="back", school="front", ripple="front", sway="front"}
 local FX_GROUP_ORDER = {"back", "mid", "front", "rim"}
 
 local function copy(v)
@@ -53,7 +55,6 @@ local function copy(v)
 	for k, x in pairs(v) do o[k] = copy(x) end
 	return o
 end
-
 local function merge(t, s)
 	if type(s) ~= "table" then return t end
 	for k, v in pairs(s) do
@@ -62,7 +63,6 @@ local function merge(t, s)
 	end
 	return t
 end
-
 local function toColor(v)
 	if typeof(v) == "Color3" then return v end
 	if type(v) == "table" and v.r then
@@ -73,14 +73,11 @@ local function toColor(v)
 	local ok, c = pcall(Color3.fromHex, (tostring(v):gsub("%s",""):gsub("^#","")))
 	return ok and c or nil
 end
-
 local function hexOf(c)
 	return string.format("%02X%02X%02X", math.floor(c.R*255+0.5), math.floor(c.G*255+0.5), math.floor(c.B*255+0.5))
 end
-
 local function luminance(c) return 0.2126*c.R + 0.7152*c.G + 0.0722*c.B end
 local function lerpColor(a,b,t) return Color3.new(a.R+(b.R-a.R)*t, a.G+(b.G-a.G)*t, a.B+(b.B-a.B)*t) end
-
 local function ensureLight(c, minLum)
 	local h,s,v = c:ToHSV(); s = math.min(s,0.30)
 	local col = Color3.fromHSV(h,s,v); local g=0
@@ -90,7 +87,6 @@ local function ensureLight(c, minLum)
 	end
 	return col
 end
-
 local function ensureDark(c, maxLum)
 	local h,s,v = c:ToHSV(); s = math.min(s,0.45)
 	local col = Color3.fromHSV(h,s,v); local g=0
@@ -99,7 +95,6 @@ local function ensureDark(c, maxLum)
 	end
 	return col
 end
-
 local function applyContrast(theme)
 	local c = theme.color3
 	local dark = luminance(c.bg) < 0.45
@@ -111,14 +106,12 @@ local function applyContrast(theme)
 	theme.isDark = dark
 	return theme
 end
-
 local function buildColor3(theme)
 	local c = {}
 	for k,v in pairs(theme.colors) do c[k] = toColor(v) or Color3.new(1,1,1) end
 	theme.color3 = c
 	return theme
 end
-
 local function colorSequence(list)
 	local keys = {}
 	for i, hex in ipairs(list) do
@@ -126,7 +119,6 @@ local function colorSequence(list)
 	end
 	return ColorSequence.new(keys)
 end
-
 local function transparencySequence(stops)
 	local keys = {}
 	for i, t in ipairs(stops) do
@@ -134,7 +126,6 @@ local function transparencySequence(stops)
 	end
 	return NumberSequence.new(keys)
 end
-
 local function normalizeThemeDef(def)
 	if type(def) ~= "table" then return nil end
 	local out = copy(def)
@@ -144,13 +135,11 @@ local function normalizeThemeDef(def)
 	out.dark = nil
 	return out
 end
-
 local function themeDef(themes, name)
 	local def = themes and themes[name]
 	if type(def) == "table" and def.dark ~= nil and def.colors == nil then return normalizeThemeDef(def) end
 	return def
 end
-
 local function resolveTheme(value, themes)
 	themes = themes or THEMES
 	local theme
@@ -170,7 +159,6 @@ local function resolveTheme(value, themes)
 	end
 	return applyContrast(buildColor3(theme))
 end
-
 local function resolveStyle(value)
 	local name = type(value) == "string" and value or "default"
 	if not STYLES[name] then name = "default" end
@@ -178,7 +166,6 @@ local function resolveStyle(value)
 	if type(value) == "table" then merge(style, value) end
 	return style
 end
-
 local function serialize(v, indent)
 	indent = indent or "\t"
 	local t = type(v)
@@ -206,23 +193,18 @@ local PALETTE_MAP = {
 	faint={v=0.46,sf=0.42,dv=0.70}, accent={v=0.80,sf=1.0,dv=0.95}, accent2={v=0.78,sf=0.95,dv=0.92},
 	good={v=0.72,sf=1.0,dv=0.88}, warn={v=0.76,sf=1.0,dv=0.92}, bad={v=0.74,sf=1.0,dv=0.90}, info={v=0.76,sf=1.0,dv=0.90},
 }
-
 local function derivePalette(colors, toLight)
 	local out = {}
 	for k, hex in pairs(colors) do
 		local c = toColor(hex)
 		if c then
 			local h,s,v = c:ToHSV(); local m = PALETTE_MAP[k]
-			if m then
-				out[k] = toLight and hexOf(Color3.fromHSV(h, math.clamp(s*m.sf,0,1), m.v)) or hexOf(Color3.fromHSV(h, s, m.dv))
-			else
-				out[k] = toLight and hexOf(Color3.fromHSV(h, s, math.clamp(1-v,0,1))) or hex
-			end
+			if m then out[k] = toLight and hexOf(Color3.fromHSV(h, math.clamp(s*m.sf,0,1), m.v)) or hexOf(Color3.fromHSV(h, s, m.dv))
+			else out[k] = toLight and hexOf(Color3.fromHSV(h, s, math.clamp(1-v,0,1))) or hex end
 		else out[k] = hex end
 	end
 	return out
 end
-
 local function normalizePalette(p)
 	local tmp = applyContrast(buildColor3({colors = copy(p)}))
 	local out = {}
@@ -255,6 +237,9 @@ local function range(v, fb)
 	if type(v)=="table" then return tonumber(v[1]) or fb, tonumber(v[2]) or tonumber(v[1]) or fb end
 	if type(v)=="number" then return v, v end
 	return fb, fb
+end
+local function isAssetURL(s)
+	return type(s) == "string" and (s:match("^rbxassetid://") or s:match("^rbxasset://") or s:match("^rbxthumb://")) ~= nil
 end
 
 -- ═══════════ GLASS ═══════════
@@ -547,7 +532,7 @@ function M.new(config)
 			local ok, r = pcall(self.resolveAsset, source)
 			if ok and type(r)=="string" and r ~= "" then img = r else return nil end
 		end
-		if type(img) ~= "string" or img == "" then return nil end
+		if not isAssetURL(img) then return nil end
 		local item = make("ImageLabel", {
 			BackgroundTransparency = 1, Image = img, ScaleType = Enum.ScaleType.Fit,
 			Size = UDim2.fromOffset(size, size), ImageColor3 = theme.color3[colorKey or "muted"],
@@ -728,12 +713,38 @@ function M.new(config)
 	updateBlur(); updateSheen()
 	self._styleSig = styleSig()
 
-	-- ═══════════ THEME FX (layered) ═══════════
+	-- ═══════════ THEME FX ═══════════
+	local pointer = {x = 0.5, y = 0.5, active = false}
+
 	local function fxColor(spec) return toColor(spec and spec.color) or self.theme.color3.accent end
 	local function setAlpha(obj, alpha)
 		if obj:IsA("ImageLabel") then obj.ImageTransparency = 1 - alpha
 		elseif obj:IsA("TextLabel") then obj.TextTransparency = 1 - alpha
 		else obj.BackgroundTransparency = 1 - alpha end
+	end
+	local function spriteFor(cont, img, w, h, col, z)
+		if isAssetURL(img) then
+			return make("ImageLabel", {BackgroundTransparency=1, Image=img, ImageColor3=col, ImageTransparency=1,
+				ScaleType=Enum.ScaleType.Fit, AnchorPoint=Vector2.new(0.5,0.5),
+				Position=UDim2.fromScale(0.5,0.5), Size=UDim2.fromOffset(w,h), ZIndex=z or 1}, cont)
+		end
+		local f = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
+			AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(0.5,0.5),
+			Size=UDim2.fromOffset(w,h), ZIndex=z or 1}, cont)
+		make("UICorner", {CornerRadius=UDim.new(0.5,0)}, f)
+		return f
+	end
+	local function spawnRipple(cont, x, y, col, maxR, op)
+		if not cont or not cont.Parent then return end
+		local ring = make("Frame", {AnchorPoint=Vector2.new(0.5,0.5), Position=UDim2.fromScale(x,y),
+			Size=UDim2.fromOffset(10,10), BackgroundTransparency=1, BorderSizePixel=0, ZIndex=2}, cont)
+		make("UICorner", {CornerRadius=UDim.new(1,0)}, ring)
+		local st = make("UIStroke", {Color=col, Thickness=2, Transparency=1-op}, ring)
+		local info = TweenInfo.new(0.75, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local t1 = Tween:Create(ring, info, {Size=UDim2.fromOffset(maxR,maxR)})
+		local t2 = Tween:Create(st, info, {Transparency=1})
+		t1.Completed:Connect(function() ring:Destroy() end)
+		t1:Play(); t2:Play()
 	end
 	local function makePumpkin(parentLayer, size, bodyCol, glowCol)
 		local holder = make("Frame", {BackgroundTransparency=1, AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromOffset(size,size), ZIndex=2}, parentLayer)
@@ -749,11 +760,14 @@ function M.new(config)
 		glow[#glow+1] = mouth
 		return holder, glow, body
 	end
+
 	local function destroyFx()
 		if self._fxConn then self._fxConn:Disconnect(); self._fxConn = nil end
+		if self._fxPointerConn then self._fxPointerConn:Disconnect(); self._fxPointerConn = nil end
 		if self.fxLayer then self.fxLayer:Destroy(); self.fxLayer = nil end
 		self._fx = nil
 	end
+
 	local function buildFx()
 		destroyFx()
 		local fx = self.theme.fx
@@ -763,19 +777,31 @@ function M.new(config)
 		corner(wrapper, self.theme.radius, "win")
 		self.fxLayer = wrapper
 		local containers, items = {}, {}
+		local function containerFor(group)
+			local c = containers[group]
+			if not c then
+				c = make("Frame", {Name="g_"..group, Size=UDim2.fromScale(1,1), BackgroundTransparency=1,
+					Active=false, ZIndex=FX_GROUP_Z[group]}, wrapper)
+				containers[group] = c
+			end
+			return c
+		end
+		local rippleCont, interactive = nil, false
+
 		for _, spec in ipairs(fx.layers) do
 			local group = FX_GROUP_Z[spec.group] and spec.group or (FX_GROUP_DEFAULT[spec.kind] or "mid")
 			if self.fxGroups[group] ~= false then
-				local cont = containers[group]
-				if not cont then
-					cont = make("Frame", {Name="g_"..group, Size=UDim2.fromScale(1,1), BackgroundTransparency=1,
-						Active=false, ZIndex=FX_GROUP_Z[group]}, wrapper)
-					containers[group] = cont
-				end
+				local cont = containerFor(group)
 				local kind = spec.kind
 				local sMin, sMax = range(spec.size, 5)
 				local o = math.clamp(tonumber(spec.opacity) or 0.5, 0, 1)
 				local col = fxColor(spec)
+				local img = spec.image
+				if img and not isAssetURL(img) and type(self.resolveAsset) == "function" then
+					local ok, r = pcall(self.resolveAsset, img)
+					img = (ok and isAssetURL(r)) and r or nil
+				elseif img and not isAssetURL(img) then img = nil end
+
 				if kind == "fall" or kind == "float" then
 					local n = math.clamp(math.floor(tonumber(spec.count) or 16), 1, 90)
 					local vMin, vMax = range(spec.speed, 0.08)
@@ -783,45 +809,32 @@ function M.new(config)
 					local rMin, rMax = range(spec.spin, 30)
 					for _ = 1, n do
 						local size = rand(sMin, sMax)
-						local obj
-						if spec.image then
-							obj = make("ImageLabel", {BackgroundTransparency=1, Image=spec.image, ImageColor3=col, ImageTransparency=1,
-								ScaleType=Enum.ScaleType.Fit, AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromOffset(size,size), ZIndex=1}, cont)
-						else
-							obj = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
-								AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromOffset(size,size), ZIndex=1}, cont)
-							make("UICorner", {CornerRadius=UDim.new(0.5,0)}, obj)
-						end
+						local obj = spriteFor(cont, img, size, size, col, 1)
 						items[#items+1] = {kind=kind, group=group, obj=obj, x=math.random(), y=math.random()*1.2-0.1,
 							vy=rand(vMin,vMax), sway=tonumber(spec.sway) or 0.02, swaySpeed=rand(vSMin,vSMax),
 							phase=math.random()*6.28, spin=rand(rMin,rMax), rot=math.random()*360, base=o, follow=spec.color==nil}
 					end
+
 				elseif kind == "twinkle" then
 					local n = math.clamp(math.floor(tonumber(spec.count) or 20), 1, 120)
 					local pMin, pMax = range(spec.speed, 1.6)
 					for _ = 1, n do
 						local size = rand(sMin, sMax)
-						local obj = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
-							AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromOffset(size,size),
-							Position=UDim2.fromScale(math.random(), math.random()), ZIndex=1}, cont)
-						make("UICorner", {CornerRadius=UDim.new(0.5,0)}, obj)
-						items[#items+1] = {kind="twinkle", group=group, obj=obj, speed=rand(pMin,pMax), phase=math.random()*6.28, base=o, follow=spec.color==nil}
+						local obj = spriteFor(cont, img, size, size, col, 1)
+						obj.Position = UDim2.fromScale(math.random(), math.random())
+						items[#items+1] = {kind="twinkle", group=group, obj=obj, speed=rand(pMin,pMax),
+							phase=math.random()*6.28, base=o, follow=spec.color==nil}
 					end
+
 				elseif kind == "blink" then
 					for _, a in ipairs(spec.anchors or {{0.12,0.86},{0.88,0.88}}) do
 						local size = rand(sMin, sMax)
-						local obj
-						if spec.image then
-							obj = make("ImageLabel", {BackgroundTransparency=1, Image=spec.image, ImageColor3=col, ImageTransparency=1,
-								ScaleType=Enum.ScaleType.Fit, AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromOffset(size,size),
-								Position=UDim2.fromScale(a[1],a[2]), ZIndex=2}, cont)
-						else
-							obj = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
-								AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromOffset(size,size), Position=UDim2.fromScale(a[1],a[2]), ZIndex=2}, cont)
-							make("UICorner", {CornerRadius=UDim.new(0.5,0)}, obj)
-						end
-						items[#items+1] = {kind="blink", group=group, obj=obj, speed=tonumber(spec.pulse) or 1.5, phase=math.random()*6.28, base=o, follow=spec.color==nil}
+						local obj = spriteFor(cont, img, size, size, col, 2)
+						obj.Position = UDim2.fromScale(a[1], a[2])
+						items[#items+1] = {kind="blink", group=group, obj=obj, speed=tonumber(spec.pulse) or 1.5,
+							phase=math.random()*6.28, base=o, follow=spec.color==nil}
 					end
+
 				elseif kind == "pumpkin" then
 					local glowCol = toColor(spec.glow) or self.theme.color3.warn
 					for _, a in ipairs(spec.anchors or {{0.12,0.88},{0.88,0.9}}) do
@@ -831,35 +844,148 @@ function M.new(config)
 						items[#items+1] = {kind="pumpkin", group=group, obj=holder, glow=glow, body=body, ax=a[1], ay=a[2],
 							speed=tonumber(spec.pulse) or 1.4, phase=math.random()*6.28, base=o, follow=spec.color==nil}
 					end
+
 				elseif kind == "sweep" then
 					local w = math.clamp(tonumber(spec.width) or 0.4, 0.1, 1)
 					local obj = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
 						Size=UDim2.fromScale(w,1), Position=UDim2.fromScale(-w,0), ZIndex=1}, cont)
 					make("UIGradient", {Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(0.5,0), NumberSequenceKeypoint.new(1,1)})}, obj)
 					items[#items+1] = {kind="sweep", group=group, obj=obj, w=w, x=-w, speed=tonumber(spec.speed) or 0.15, base=o, follow=spec.color==nil}
+
 				elseif kind == "glow" then
 					local obj = make("Frame", {Size=UDim2.fromScale(1,1), BackgroundTransparency=1, BorderSizePixel=0, ZIndex=1}, cont)
 					corner(obj, self.theme.radius, "win")
 					local st = make("UIStroke", {Color=col, Thickness=tonumber(spec.thickness) or 2, Transparency=1, ApplyStrokeMode=Enum.ApplyStrokeMode.Border}, obj)
 					items[#items+1] = {kind="glow", group=group, obj=obj, stroke=st, speed=tonumber(spec.pulse) or 0.7, phase=math.random()*6.28, base=o, follow=spec.color==nil}
+
+				elseif kind == "water" then
+					local bands = math.clamp(math.floor(tonumber(spec.bands) or 5), 1, 14)
+					local amp = tonumber(spec.amplitude) or 0.02
+					local spd = tonumber(spec.speed) or 0.25
+					for i = 1, bands do
+						local obj = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
+							AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromScale(1.5, (1/bands)*1.7),
+							Position=UDim2.fromScale(0.5, (i-0.5)/bands), ZIndex=1}, cont)
+						make("UIGradient", {Rotation=90, Transparency=NumberSequence.new({
+							NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(0.5,0), NumberSequenceKeypoint.new(1,1)})}, obj)
+						items[#items+1] = {kind="water", group=group, obj=obj, baseY=(i-0.5)/bands, amp=amp,
+							speed=spd, phase=math.random()*6.28, base=o, follow=spec.color==nil}
+					end
+					local shafts = math.clamp(math.floor(tonumber(spec.shafts) or 0), 0, 12)
+					local so = math.clamp(tonumber(spec.shaftOpacity) or 0.07, 0, 1)
+					for i = 1, shafts do
+						local obj = make("Frame", {BackgroundColor3=toColor(spec.shaftColor) or col, BackgroundTransparency=1,
+							BorderSizePixel=0, AnchorPoint=Vector2.new(0.5,0.5), Size=UDim2.fromScale(rand(0.04,0.10), 1.8),
+							Rotation=rand(-22,-8), Position=UDim2.fromScale((i-0.5)/shafts, 0.4), ZIndex=2}, cont)
+						make("UIGradient", {Rotation=0, Transparency=NumberSequence.new({
+							NumberSequenceKeypoint.new(0,1), NumberSequenceKeypoint.new(0.5,0), NumberSequenceKeypoint.new(1,1)})}, obj)
+						items[#items+1] = {kind="shaft", group=group, obj=obj, baseX=(i-0.5)/shafts,
+							speed=spd*0.6, phase=math.random()*6.28, base=so, follow=spec.color==nil}
+					end
+
+				elseif kind == "ripple" then
+					rippleCont = cont
+					items[#items+1] = {kind="rippleSrc", group=group, obj=cont, timer=rand(0,1),
+						rate=math.max(0.05, tonumber(spec.rate) or 0.6), rMin=sMin, rMax=sMax,
+						base=o, col=col, follow=spec.color==nil}
+
+				elseif kind == "sway" then
+					local wMin, wMax = range(spec.width, 34)
+					local hMin, hMax = range(spec.height, 110)
+					for _, a in ipairs(spec.anchors or {{0.08,1},{0.92,1}}) do
+						local w, h = rand(wMin,wMax), rand(hMin,hMax)
+						local obj
+						if isAssetURL(img) then
+							obj = make("ImageLabel", {BackgroundTransparency=1, Image=img, ImageColor3=col, ImageTransparency=1,
+								ScaleType=Enum.ScaleType.Stretch, AnchorPoint=Vector2.new(0.5,1),
+								Size=UDim2.fromOffset(w,h), Position=UDim2.fromScale(a[1], a[2]), ZIndex=4}, cont)
+						else
+							obj = make("Frame", {BackgroundColor3=col, BackgroundTransparency=1, BorderSizePixel=0,
+								AnchorPoint=Vector2.new(0.5,1), Size=UDim2.fromOffset(w,h),
+								Position=UDim2.fromScale(a[1], a[2]), ZIndex=4}, cont)
+							make("UICorner", {CornerRadius=UDim.new(0, math.floor(w/2))}, obj)
+						end
+						items[#items+1] = {kind="sway", group=group, obj=obj, angle=tonumber(spec.angle) or 6,
+							speed=tonumber(spec.speed) or 0.5, phase=math.random()*6.28, base=o, follow=spec.color==nil}
+					end
+
+				elseif kind == "school" then
+					interactive = true
+					local n = math.clamp(math.floor(tonumber(spec.count) or 6), 1, 30)
+					local vMin, vMax = range(spec.speed, 0.08)
+					for _ = 1, n do
+						local len = rand(sMin, sMax)
+						local hit = make("TextButton", {Text="", AutoButtonColor=false, BackgroundTransparency=1,
+							BorderSizePixel=0, Active=true, AnchorPoint=Vector2.new(0.5,0.5),
+							Size=UDim2.fromOffset(len*1.5, len*0.95), Position=UDim2.fromScale(math.random(), rand(0.15,0.85)),
+							ZIndex=3}, cont)
+						local sprite = spriteFor(hit, img, len, len*0.62, col, 1)
+						items[#items+1] = {kind="school", group=group, obj=hit, sprite=sprite,
+							x=math.random(), y=rand(0.15,0.85), heading=rand(0,6.28), speed=rand(vMin,vMax),
+							wanderSpeed=rand(0.5,1.4), turnRate=tonumber(spec.turnRate) or 0.9,
+							phase=math.random()*6.28, base=o, follow=spec.color==nil,
+							flee=0, fleeTime=tonumber(spec.fleeTime) or 0.9, fleeBoost=tonumber(spec.fleeBoost) or 3.4,
+							fleeRadius=tonumber(spec.fleeRadius) or 0.22, avoidRadius=tonumber(spec.avoidRadius) or 0.14,
+							skittish=spec.skittish ~= false, col=col, rippleMax=len*3}
+					end
 				end
 			end
 		end
-		self._fx = {items = items, t = 0, containers = containers}
+
+		self._fx = {items = items, t = 0, containers = containers, rippleCont = rippleCont}
+
+		if interactive then
+			self._fxPointerConn = UIS.InputChanged:Connect(function(input)
+				if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+				local layer = self.fxLayer
+				if not layer or not layer.Parent then return end
+				local ap, as = layer.AbsolutePosition, layer.AbsoluteSize
+				if as.X < 1 or as.Y < 1 then return end
+				pointer.x = (input.Position.X - ap.X)/as.X
+				pointer.y = (input.Position.Y - ap.Y)/as.Y
+				pointer.active = pointer.x > -0.25 and pointer.x < 1.25 and pointer.y > -0.25 and pointer.y < 1.25
+			end)
+			for _, it in ipairs(items) do
+				if it.kind == "school" then
+					connect(it.obj.InputBegan, function(input)
+						if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+						if not self._fx or not fxActive() then return end
+						local dx, dy = it.x - pointer.x, it.y - pointer.y
+						local d = math.sqrt(dx*dx + dy*dy)
+						if d < 0.001 then dx, dy, d = 1, 0, 1 end
+						it.heading = math.atan2(dy/d, dx/d)
+						it.flee = it.fleeTime
+						local rc = (self._fx and self._fx.rippleCont) or it.obj.Parent
+						spawnRipple(rc, it.x, it.y, it.col, it.rippleMax, 0.55 * self.fxIntensity)
+						for _, other in ipairs(self._fx.items) do
+							if other.kind == "school" and other ~= it then
+								local ox, oy = other.x - it.x, other.y - it.y
+								local od = math.sqrt(ox*ox + oy*oy)
+								if od < it.fleeRadius and od > 0.0001 then
+									other.heading = math.atan2(oy/od, ox/od)
+									other.flee = math.max(other.flee, other.fleeTime * 0.7)
+								end
+							end
+						end
+					end)
+				end
+			end
+		end
 	end
+
 	local function stepFx(dt)
 		local fx = self._fx
 		local layer = self.fxLayer
 		if not fx or not layer or not layer.Parent then return end
 		if layer.AbsoluteSize.X < 2 or layer.AbsoluteSize.Y < 2 then return end
-		local sp = self.fxSpeed
-		fx.t += dt * sp
+		local rate = self.fxSpeed
+		fx.t += dt * rate
 		local inten = self.fxIntensity
 		for _, it in ipairs(fx.items) do
 			local obj = it.obj
 			if it.kind == "fall" or it.kind == "float" then
-				it.y += it.vy * dt * sp * (it.kind=="fall" and 1 or -1)
-				it.rot += it.spin * dt * sp
+				it.y += it.vy * dt * rate * (it.kind=="fall" and 1 or -1)
+				it.rot += it.spin * dt * rate
 				if it.kind=="fall" and it.y > 1.14 then it.y = -0.14; it.x = math.random() end
 				if it.kind=="float" and it.y < -0.14 then it.y = 1.14; it.x = math.random() end
 				local sway = math.sin(fx.t * it.swaySpeed + it.phase) * it.sway
@@ -876,18 +1002,63 @@ function M.new(config)
 				obj.Position = UDim2.fromScale(it.ax, it.ay + math.sin(fx.t*0.8 + it.phase)*0.008)
 				obj.Rotation = math.sin(fx.t*0.6 + it.phase)*4
 			elseif it.kind == "sweep" then
-				it.x += it.speed * dt * sp
+				it.x += it.speed * dt * rate
 				if it.x > 1.05 then it.x = -it.w end
 				obj.Position = UDim2.fromScale(it.x, 0)
 				obj.BackgroundTransparency = 1 - it.base * inten
 			elseif it.kind == "glow" then
 				local a = 0.35 + 0.65*math.abs(math.sin(fx.t*it.speed + it.phase))
 				it.stroke.Transparency = 1 - math.clamp(it.base*inten*a, 0, 1)
+			elseif it.kind == "water" then
+				local y = it.baseY + math.sin(fx.t*it.speed + it.phase) * it.amp
+				local x = 0.5 + math.sin(fx.t*it.speed*0.7 + it.phase) * 0.05
+				obj.Position = UDim2.fromScale(x, y)
+				obj.Rotation = math.sin(fx.t*it.speed*0.5 + it.phase) * 2
+				obj.BackgroundTransparency = 1 - it.base*inten*(0.6 + 0.4*math.abs(math.sin(fx.t*it.speed + it.phase)))
+			elseif it.kind == "shaft" then
+				local x = it.baseX + math.sin(fx.t*it.speed + it.phase) * 0.06
+				obj.Position = UDim2.fromScale(x, 0.4)
+				obj.BackgroundTransparency = 1 - it.base*inten*(0.45 + 0.55*math.abs(math.sin(fx.t*it.speed*1.3 + it.phase)))
+			elseif it.kind == "sway" then
+				obj.Rotation = math.sin(fx.t*it.speed + it.phase) * it.angle
+				setAlpha(obj, it.base * inten)
+			elseif it.kind == "rippleSrc" then
+				it.timer -= dt * rate
+				if it.timer <= 0 then
+					it.timer = 1 / it.rate
+					spawnRipple(obj, rand(0.1,0.9), rand(0.15,0.9), it.col, rand(it.rMin, it.rMax), it.base*inten)
+				end
+			elseif it.kind == "school" then
+				it.heading += math.sin(fx.t * it.wanderSpeed + it.phase) * it.turnRate * dt
+				if it.skittish and pointer.active then
+					local dx, dy = it.x - pointer.x, it.y - pointer.y
+					local d = math.sqrt(dx*dx + dy*dy)
+					if d < it.avoidRadius and d > 0.0001 then
+						local away = math.atan2(dy/d, dx/d)
+						local diff = (away - it.heading + math.pi) % (2*math.pi) - math.pi
+						it.heading += diff * math.min(1, dt * 2.5)
+					end
+				end
+				if it.flee > 0 then it.flee = math.max(0, it.flee - dt) end
+				local sp = it.speed * (1 + (it.flee / math.max(0.01, it.fleeTime)) * it.fleeBoost)
+				local vx = math.cos(it.heading) * sp
+				local vy = math.sin(it.heading) * sp * 0.55
+				it.x += vx * dt * rate
+				it.y += vy * dt * rate
+				if it.x < 0.05 then it.x = 0.05; it.heading = math.pi - it.heading end
+				if it.x > 0.95 then it.x = 0.95; it.heading = math.pi - it.heading end
+				if it.y < 0.08 then it.y = 0.08; it.heading = -it.heading end
+				if it.y > 0.92 then it.y = 0.92; it.heading = -it.heading end
+				obj.Position = UDim2.fromScale(it.x, it.y)
+				local right = math.cos(it.heading) > 0
+				local tilt = math.clamp(math.sin(it.heading) * 14, -14, 14)
+				it.sprite.Rotation = (right and 180 or 0) + (right and -tilt or tilt)
+				setAlpha(it.sprite, it.base * inten)
 			end
 		end
 	end
-	-- FX is independent of UI motion: governed only by fxEnabled/intensity/groups
-	local function fxActive()
+
+	function fxActive()
 		return self.fxEnabled and self.fxIntensity > 0 and self._fx ~= nil and #self._fx.items > 0
 	end
 	local function syncFx()
@@ -906,6 +1077,10 @@ function M.new(config)
 		for _, it in ipairs(self._fx.items) do
 			if it.follow then
 				if it.kind == "pumpkin" then if it.body then it.body.BackgroundColor3 = accent end
+				elseif it.kind == "school" then
+					it.col = accent
+					if it.sprite:IsA("ImageLabel") then it.sprite.ImageColor3 = accent else it.sprite.BackgroundColor3 = accent end
+				elseif it.kind == "rippleSrc" then it.col = accent
 				elseif it.obj:IsA("ImageLabel") then it.obj.ImageColor3 = accent
 				elseif it.obj:IsA("Frame") then it.obj.BackgroundColor3 = accent end
 				if it.stroke then it.stroke.Color = accent end
@@ -1555,17 +1730,13 @@ function M.new(config)
 	end
 	function self:setFxGroups(tbl)
 		if type(tbl) ~= "table" then return false end
-		for _, gn in ipairs(FX_GROUP_ORDER) do
-			if tbl[gn] ~= nil then self.fxGroups[gn] = tbl[gn] ~= false end
-		end
-		refreshFx()
-		return self.fxGroups
+		for _, gn in ipairs(FX_GROUP_ORDER) do if tbl[gn] ~= nil then self.fxGroups[gn] = tbl[gn] ~= false end end
+		refreshFx(); return self.fxGroups
 	end
 	function self:setFxGroupEnabled(name, enabled)
 		if not FX_GROUP_Z[name] then return false end
 		self.fxGroups[name] = enabled ~= false
-		refreshFx()
-		return true
+		refreshFx(); return true
 	end
 	function self:hasFx()
 		local fx = self.theme.fx
@@ -1573,20 +1744,20 @@ function M.new(config)
 	end
 	function self:fxStats()
 		local fx = self.theme.fx
-		local perGroup = {}
+		local perGroup, kinds = {}, {}
 		if self._fx then
-			for _, it in ipairs(self._fx.items) do perGroup[it.group] = (perGroup[it.group] or 0) + 1 end
+			for _, it in ipairs(self._fx.items) do
+				perGroup[it.group] = (perGroup[it.group] or 0) + 1
+				kinds[it.kind] = (kinds[it.kind] or 0) + 1
+			end
 		end
 		return {
 			declared = (type(fx)=="table" and type(fx.layers)=="table") and #fx.layers or 0,
 			items = self._fx and #self._fx.items or 0,
-			layer = self.fxLayer ~= nil,
-			active = fxActive(),
-			enabled = self.fxEnabled,
-			groups = copy(self.fxGroups),
-			perGroup = perGroup,
-			intensity = math.floor(self.fxIntensity*100+0.5),
-			speed = math.floor(self.fxSpeed*100+0.5),
+			layer = self.fxLayer ~= nil, active = fxActive(), enabled = self.fxEnabled,
+			groups = copy(self.fxGroups), perGroup = perGroup, kinds = kinds,
+			interactive = self._fxPointerConn ~= nil,
+			intensity = math.floor(self.fxIntensity*100+0.5), speed = math.floor(self.fxSpeed*100+0.5),
 		}
 	end
 	function self:setFont(fontEnum, boldEnum)
@@ -1661,7 +1832,6 @@ function M.new(config)
 
 	local function updatePill() self.pill.Visible = (not self.win.Visible) and (compact or touchDevice()) end
 
-	-- show/hide (race-safe)
 	local animGen = 0
 	local animTweens = {}
 	local function stopAnimTweens()
@@ -1731,7 +1901,7 @@ function M.new(config)
 		for i = #M.instances, 1, -1 do if M.instances[i] == self then table.remove(M.instances, i) end end
 	end
 
-	-- behaviour: animated minimize
+	-- behaviour
 	local heightTween, heightConn, heightNV = nil, nil, nil
 	local function windowTop()
 		local vp = viewportSize(); local pos = self.win.Position
