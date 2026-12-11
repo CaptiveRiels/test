@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.14.1
--- Fix: element builders accept both colon and dot calls after the group refactor.
--- Adds tab:group() dynamic sections, debounced FX rebuild, zero-count layers, gradient passthrough.
+-- RLibrary · UILibrary.luau · v0.14.2
+-- Gradient renders on a dedicated child frame (CanvasGroup-safe) instead of the window itself.
+-- Colon/dot call binding, tab:group(), debounced FX rebuild, zero-count layers.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -10,7 +10,7 @@ local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 
-local M = {version = "0.14.1", name = "RLibrary", instances = {}}
+local M = {version = "0.14.2", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {bg="07100C", side="0C1A14", card="12241C", line="1E3A2C", text="FFFFFF", muted="B8D8C6",
@@ -47,7 +47,6 @@ local FX_GROUP_ORDER = {"back","mid","front","rim"}
 local ELEMENT_NAMES = {"section","label","toggle","slider","button","dropdown","input","keybind",
 	"divider","progress","stat","colorpicker","console"}
 
--- accepts owner:method(...) and owner.method(...)
 local function bindMethod(owner, fn)
 	return function(first, ...)
 		if first == owner then return fn(...) end
@@ -636,6 +635,12 @@ function M.new(config)
 	self.stroke = make("UIStroke", {Color=theme.color3.line, Thickness=theme.strokeWidth or 1,
 		Transparency=style.stroke, ApplyStrokeMode=Enum.ApplyStrokeMode.Border}, self.win)
 	self.scale = make("UIScale", {Scale=1}, self.win)
+
+	-- gradient lives on its own frame so CanvasGroup compositing cannot darken it
+	self.gradFrame = make("Frame", {Name="Gradient", Size=UDim2.fromScale(1,1),
+		BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=style.window,
+		BorderSizePixel=0, Visible=false, ZIndex=1}, self.win)
+	corner(self.gradFrame, theme.radius, "win")
 
 	local g = gap()
 	self.bar = make("Frame", {Name="TitleBar", Position=UDim2.fromOffset(g,g), Size=UDim2.new(1,-2*g,0,theme.titleHeight),
@@ -1618,16 +1623,22 @@ function M.new(config)
 
 		local grad = (self.gradientOverride == false) and nil or (self.gradientOverride or theme.gradient)
 		if grad and type(grad.colors)=="table" and #grad.colors >= 2 then
-			if not self.winGradient then self.winGradient = make("UIGradient", {}, self.win) end
+			if not self.winGradient then self.winGradient = make("UIGradient", {}, self.gradFrame) end
 			self.winGradient.Rotation = tonumber(grad.rotation) or 90
 			self.winGradient.Color = colorSequence(grad.colors)
-			self.winGradient.Transparency = (type(grad.transparency)=="table" and #grad.transparency>=2) and transparencySequence(grad.transparency) or NumberSequence.new(0)
-			self.win.BackgroundColor3 = Color3.new(1,1,1)
+			self.winGradient.Transparency = (type(grad.transparency)=="table" and #grad.transparency>=2)
+				and transparencySequence(grad.transparency) or NumberSequence.new(0)
+			self.gradFrame.BackgroundTransparency = style.window
+			self.gradFrame.Visible = true
+			self.win.BackgroundColor3 = theme.color3.bg
+			self.win.BackgroundTransparency = 1
 		else
 			if self.winGradient then self.winGradient:Destroy(); self.winGradient = nil end
+			self.gradFrame.Visible = false
 			self.win.BackgroundColor3 = theme.color3.bg
+			self.win.BackgroundTransparency = style.window
 		end
-		self.win.BackgroundTransparency = style.window
+
 		if not minimized then
 			local want = UDim2.fromOffset(theme.windowSize[1], theme.windowSize[2])
 			if self.win.Size ~= want then setSizePreserveTop(want); normalSize = want end
