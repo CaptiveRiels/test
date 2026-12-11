@@ -1,7 +1,8 @@
--- RLibrary · settings/SettingsWindow.luau · v1.6.0
--- Separates UI animation from theme effects; exposes FX layer toggles.
+-- RLibrary · settings/SettingsWindow.luau · v1.7.0
+-- Theme-specific tuning section appears only for themes that declare controls.
+-- Generic Effect Density / Speed rows hide when a theme control supersedes them.
 
-local M = {version = "1.6.0", name = "RLibrary.SettingsWindow"}
+local M = {version = "1.7.0", name = "RLibrary.SettingsWindow"}
 
 local function hexToRgb(hex)
 	local ok, c = pcall(Color3.fromHex, (tostring(hex or "FFFFFF"):gsub("%s",""):gsub("^#","")))
@@ -56,19 +57,25 @@ function M.new(config)
 		function(_, r) return hexToRgb(r.accentHex) end)
 	extras.accentReset = A:button("Reset accent to theme", function() S:clearAccent(); win:toast("Accent","Theme accent restored") end)
 
+	-- dynamic, theme-specific tuning
+	local tuning = A:group()
+	tuning.setVisible(false)
+	local tuningTheme = nil
+	local tuningHandles = {}
+
 	A:section("Theme Effects")
 	reg("fxEnabled", A:toggle("Theme Effects", S.state.fxEnabled, function(v) put("fxEnabled", v) end,
-		"Snow, embers, garlands and glow declared by the theme."))
+		"Snow, embers, fish, kelp and glow declared by the theme."))
 	reg("fxIntensity", A:slider("Effect Density", 0, 100, S.state.fxIntensity, function(v) put("fxIntensity", v) end,
-		"Opacity and presence of every effect layer."), function(state) return state.fxIntensity end)
+		"Opacity and presence of every effect layer."), function(_, r) return r.fxIntensity end)
 	reg("fxSpeed", A:slider("Effect Speed", 25, 200, S.state.fxSpeed, function(v) put("fxSpeed", v) end,
-		"Playback rate in percent."), function(state) return state.fxSpeed end)
+		"Playback rate in percent."), function(_, r) return r.fxSpeed end)
 	reg("fxBack", A:toggle("Layer · Background", S.state.fxBack, function(v) put("fxBack", v) end,
-		"Sweeps and wide ambient passes behind the action."))
+		"Water bands, sweeps and ambient passes."))
 	reg("fxMid", A:toggle("Layer · Mid", S.state.fxMid, function(v) put("fxMid", v) end,
-		"Falling and floating particles, twinkles."))
+		"Falling and floating particles, bubbles, twinkles."))
 	reg("fxFront", A:toggle("Layer · Foreground", S.state.fxFront, function(v) put("fxFront", v) end,
-		"Blinking lights, lanterns, pumpkins."))
+		"Interactive schools, blinking lights, kelp, ripples."))
 	reg("fxRim", A:toggle("Layer · Rim Glow", S.state.fxRim, function(v) put("fxRim", v) end,
 		"Breathing border glow around the window."))
 	extras.fxNote = A:label("This theme has no animated effects.")
@@ -159,18 +166,67 @@ function M.new(config)
 	end)
 	B:button("Close settings", function() win:hide() end)
 
+	local function rebuildTuning(resolved)
+		local list = resolved.themeControls or {}
+		tuning.clear()
+		tuningHandles = {}
+		if #list == 0 then
+			tuning.setVisible(false)
+			tuningTheme = resolved.themeId
+			return
+		end
+		tuning.setVisible(true)
+		tuning.section(themeLabel(resolved.themeId) .. " Tuning")
+		for _, c in ipairs(list) do
+			local value = resolved.themeValues[c.key]
+			local h
+			if c.kind == "toggle" then
+				h = tuning.toggle(c.label or c.key, value == true, function(v)
+					if syncing then return end
+					S:setParam(c.key, v)
+				end, c.desc)
+			else
+				h = tuning.slider(c.label or c.key, tonumber(c.min) or 0, tonumber(c.max) or 100,
+					value, function(v)
+						if syncing then return end
+						S:setParam(c.key, v)
+					end, c.desc)
+			end
+			tuningHandles[c.key] = h
+		end
+		tuning.button("Reset " .. themeLabel(resolved.themeId) .. " tuning", function()
+			S:resetParams(resolved.themeId)
+			win:toast("Tuning", themeLabel(resolved.themeId) .. " restored to defaults")
+		end)
+		tuningTheme = resolved.themeId
+	end
+
 	local function sync(state, resolved, changedKey)
 		if not resolved then return end
 		syncing = true
+
+		if tuningTheme ~= resolved.themeId then
+			rebuildTuning(resolved)
+		else
+			for key, h in pairs(tuningHandles) do
+				local v = resolved.themeValues[key]
+				if v ~= nil and h and h.set then pcall(h.set, v, true) end
+			end
+		end
+
 		for _, rec in pairs(controls) do
 			local value
 			if rec.decode then value = rec.decode(state, resolved) else value = state[rec.key] end
 			if value ~= nil and rec.handle and rec.handle.set then pcall(rec.handle.set, value, true) end
 		end
+
 		local hasFx = resolved.hasFx
-		for _, key in ipairs({"fxEnabled","fxIntensity","fxSpeed","fxBack","fxMid","fxFront","fxRim"}) do
+		local sup = resolved.superseded or {}
+		for _, key in ipairs({"fxEnabled","fxBack","fxMid","fxFront","fxRim"}) do
 			if controls[key] then controls[key].handle.setVisible(hasFx) end
 		end
+		if controls.fxIntensity then controls.fxIntensity.handle.setVisible(hasFx and not sup.fxIntensity) end
+		if controls.fxSpeed then controls.fxSpeed.handle.setVisible(hasFx and not sup.fxSpeed) end
 		extras.fxNote.Visible = not hasFx
 		if controls.glassWarp then controls.glassWarp.handle.setVisible(resolved.showWarp) end
 		if controls.uiAlpha then controls.uiAlpha.handle.setVisible(resolved.showAlpha) end
@@ -187,7 +243,7 @@ function M.new(config)
 	sync(S.state, S.resolved, "init")
 	win:hide()
 
-	local api = {window = win, controls = controls}
+	local api = {window = win, controls = controls, tuning = tuning}
 	function api.wireAll()
 		if type(UI.applyToAll)~="function" then return false end
 		UI.applyToAll(function(inst)
@@ -205,6 +261,7 @@ function M.new(config)
 		choices("theme", labelsFor(S:themeList(), themeLabel))
 		choices("style", labelsFor(S:styleList(), styleLabel))
 		choices("font", S:fontList())
+		tuningTheme = nil
 		sync(S.state, S.resolved, "refresh")
 	end
 	function api.open()
