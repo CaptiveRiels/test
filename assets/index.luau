@@ -1,7 +1,11 @@
--- RLibrary · assets/index.luau · v1.3.0
--- Particles + full-screen textures. Missing files are generated procedurally.
+-- RLibrary · assets/index.luau · v1.4.0
+-- Particles, full-screen textures, and Lucide UI icons.
+-- Icons: https://lucide.dev/icons/ — export PNG, transparent, white stroke,
+--        96x96 (4x of 24px target). White is required: ImageColor3 tints it.
+-- Missing files fall back to Generate.luau; unknown shapes fall back to a circle.
 
 return {
+	-- ═══ particles ═══
 	snowflake = {file = "assets/snowflake.png"},
 	snowdot   = {file = "assets/snowdot.png"},
 	bokeh     = {file = "assets/bokeh.png"},
@@ -16,8 +20,93 @@ return {
 	fish      = {file = "assets/fish.png"},
 	bubble    = {file = "assets/bubble.png"},
 	kelp      = {file = "assets/kelp.png"},
+
+	-- ═══ full-screen textures ═══
 	water     = {file = "assets/water.png"},
 	caustics  = {file = "assets/caustics.png"},
 	rays      = {file = "assets/rays.png"},
 	vignette  = {file = "assets/vignette.png"},
+
+	-- ═══ Lucide icons · interface ═══
+	settings        = {file = "assets/settings.png"},
+	sliders         = {file = "assets/sliders-horizontal.png"},
+	palette         = {file = "assets/palette.png"},
+	sparkles        = {file = "assets/sparkles.png"},
+	eye             = {file = "assets/eye.png"},
+	eyeoff          = {file = "assets/eye-off.png"},
+	keyboard        = {file = "assets/keyboard.png"},
+	monitor         = {file = "assets/monitor.png"},
+	type            = {file = "assets/type.png"},
+	layers          = {file = "assets/layers.png"},
+	droplet         = {file = "assets/droplet.png"},
+	sun             = {file = "assets/sun.png"},
+	moon            = {file = "assets/moon.png"},
+	gauge           = {file = "assets/gauge.png"},
+	zap             = {file = "assets/zap.png"},
+	waves           = {file = "assets/waves.png"},
+	wind            = {file = "assets/wind.png"},
+
+	-- ═══ Lucide icons · navigation ═══
+	home            = {file = "assets/home.png"},
+	chevronright    = {file = "assets/chevron-right.png"},
+	chevrondown     = {file = "assets/chevron-down.png"},
+	arrowleft       = {file = "assets/arrow-left.png"},
+	arrowright      = {file = "assets/arrow-right.png"},
+	menu            = {file = "assets/menu.png"},
+	x               = {file = "assets/x.png"},
+	check           = {file = "assets/check.png"},
+	plus            = {file = "assets/plus.png"},
+	minus           = {file = "assets/minus.png"},
+	search          = {file = "assets/search.png"},
+	refresh         = {file = "assets/refresh-cw.png"},
+	external        = {file = "assets/external-link.png"},
+
+	-- ═══ Lucide icons · actions & status ═══
+	play            = {file = "assets/play.png"},
+	pause           = {file = "assets/pause.png"},
+	power           = {file = "assets/power.png"},
+	save            = {file = "assets/save.png"},
+	trash           = {file = "assets/trash-2.png"},
+	copy            = {file = "assets/copy.png"},
+	download        = {file = "assets/download.png"},
+	upload          = {file = "assets/upload.png"},
+	lock            = {file = "assets/lock.png"},
+	unlock          = {file = "assets/unlock.png"},
+	key             = {file = "assets/key-round.png"},
+	shield          = {file = "assets/shield.png"},
+	info            = {file = "assets/info.png"},
+	warning         = {file = "assets/triangle-alert.png"},
+	error           = {file = "assets/circle-x.png"},
+	success         = {file = "assets/circle-check.png"},
+	bell            = {file = "assets/bell.png"},
+	clock           = {file = "assets/clock.png"},
+	calendar        = {file = "assets/calendar.png"},
+
+	-- ═══ Lucide icons · gaming / hub ═══
+	gamepad         = {file = "assets/gamepad-2.png"},
+	target          = {file = "assets/target.png"},
+	crosshair       = {file = "assets/crosshair.png"},
+	sword           = {file = "assets/sword.png"},
+	swords          = {file = "assets/swords.png"},
+	trophy          = {file = "assets/trophy.png"},
+	coins           = {file = "assets/coins.png"},
+	gem             = {file = "assets/gem.png"},
+	rocket          = {file = "assets/rocket.png"},
+	flame           = {file = "assets/flame.png"},
+	ghost           = {file = "assets/ghost.png"},
+	map             = {file = "assets/map.png"},
+	compass         = {file = "assets/compass.png"},
+	anchor          = {file = "assets/anchor.png"},
+	fishicon        = {file = "assets/fish-symbol.png"},
+	bird            = {file = "assets/bird.png"},
+	bug             = {file = "assets/bug.png"},
+	user            = {file = "assets/user.png"},
+	users           = {file = "assets/users.png"},
+	package         = {file = "assets/package.png"},
+	terminal        = {file = "assets/terminal.png"},
+	code            = {file = "assets/code.png"},
+	cpu             = {file = "assets/cpu.png"},
+	wifi            = {file = "assets/wifi.png"},
+	volume          = {file = "assets/volume-2.png"},
+	volumeoff       = {file = "assets/volume-x.png"},
 }
