@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.15.1
--- Fix: sidebar/tab-bar icons no longer overlap text (explicit labels, no UIPadding).
--- PNG background kinds, twinkle image, gradient frame, colon/dot binding, groups, debounce.
+-- RLibrary · UILibrary.luau · v0.15.2
+-- Fixes: FX/glass connection leaks, ripple off at rate 0, button label vs icon,
+-- registry pruning on rebuild, PlaceholderColor3 follows theme. Adds :stats().
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -11,7 +11,7 @@ local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
 local TS = game:GetService("TextService")
 
-local M = {version = "0.15.1", name = "RLibrary", instances = {}}
+local M = {version = "0.15.2", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {bg="07100C", side="0C1A14", card="12241C", line="1E3A2C", text="FFFFFF", muted="B8D8C6",
@@ -54,6 +54,13 @@ local function bindMethod(owner, fn)
 	return function(first, ...)
 		if first == owner then return fn(...) end
 		return fn(first, ...)
+	end
+end
+
+local function pruneDead(list)
+	for i = #list, 1, -1 do
+		local it = list[i].item
+		if not it or not it.Parent then table.remove(list, i) end
 	end
 end
 
@@ -281,6 +288,7 @@ local function detachGlass(gui)
 	if rec then
 		glassAttached[gui]=nil
 		pcall(function() RunService:UnbindFromRenderStep(rec.name) end)
+		if rec.ancestry then pcall(function() rec.ancestry:Disconnect() end) end
 		if rec.container then pcall(function() rec.container:Destroy() end) end
 	end
 	pcall(function() gui:SetAttribute("__glass",nil) end)
@@ -393,8 +401,8 @@ local function attachGlass(gui,warpFn)
 			d.Part.CFrame=CFrame.new(cwp+wo)*renderCF.Rotation*guiRot*d.Rot*glassRotation
 		end
 	end)
-	glassAttached[gui]={name=name,container=container}
-	gui.AncestryChanged:Connect(function(_,parent) if not parent then detachGlass(gui) end end)
+	local ancestry=gui.AncestryChanged:Connect(function(_,parent) if not parent then detachGlass(gui) end end)
+	glassAttached[gui]={name=name,container=container,ancestry=ancestry}
 end
 function M.cleanupGlass() for gui in pairs(glassAttached) do detachGlass(gui) end; sweepGlass() end
 function M.applyToAll(fn)
@@ -410,7 +418,7 @@ function M.flushAll() M.applyToAll(function(inst) if inst.flush then inst:flush(
 function M.new(config)
 	config=config or {}
 	local self={
-		tabs={}, tabMap={}, connections={},
+		tabs={}, tabMap={}, connections={}, _fxConns={},
 		labels={}, tints={}, corners={}, icons={},
 		handles={}, flags={}, alive=true,
 		blurEnabled=config.blur~=false,
@@ -788,15 +796,24 @@ function M.new(config)
 	local function destroyFx()
 		if self._fxConn then self._fxConn:Disconnect(); self._fxConn=nil end
 		if self._fxPointerConn then self._fxPointerConn:Disconnect(); self._fxPointerConn=nil end
+		for _,c in ipairs(self._fxConns) do pcall(function() c:Disconnect() end) end
+		table.clear(self._fxConns)
 		if self.fxLayer then self.fxLayer:Destroy(); self.fxLayer=nil end
 		if self.fxBack then self.fxBack:Destroy(); self.fxBack=nil end
 		self._fx=nil
+		pruneDead(self.corners); pruneDead(self.labels); pruneDead(self.tints); pruneDead(self.icons)
 	end
 
 	local function buildFx()
 		destroyFx()
 		local fx=self.theme.fx
 		if type(fx)~="table" or type(fx.layers)~="table" or #fx.layers==0 then return end
+
+		local function fxConnect(sig,fn)
+			local c=sig:Connect(fn)
+			self._fxConns[#self._fxConns+1]=c
+			return c
+		end
 
 		local back=make("Frame",{Name="__RFxBack",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,
 			ClipsDescendants=true,Active=false,ZIndex=2},self.win)
@@ -918,7 +935,7 @@ function M.new(config)
 				elseif kind=="ripple" then
 					rippleCont=cont
 					items[#items+1]={kind="rippleSrc",group=group,obj=cont,timer=rand(0,1),
-						rate=math.max(0.02,tonumber(spec.rate) or 0.6),rMin=sMin,rMax=sMax,
+						rate=math.max(0,tonumber(spec.rate) or 0.6),rMin=sMin,rMax=sMax,
 						base=o,col=col,follow=spec.color==nil}
 
 				elseif kind=="sway" then
@@ -951,7 +968,7 @@ function M.new(config)
 
 				elseif kind=="caustics" then
 					local sc=tonumber(spec.scale) or 1.3
-					local tile=tonumber(spec.tile) or 0.5
+					local tile=math.max(0.05,tonumber(spec.tile) or 0.5)
 					local obj=fullFrame(back,img,col,sc,1,tile)
 					items[#items+1]={kind="caustics",group=group,obj=obj,scale=sc,tile=tile,
 						px=math.random(),py=math.random(),speed=tonumber(spec.speed) or 0.05,
@@ -1002,7 +1019,7 @@ function M.new(config)
 			end)
 			for _,it in ipairs(items) do
 				if it.kind=="school" then
-					connect(it.obj.InputBegan,function(input)
+					fxConnect(it.obj.InputBegan,function(input)
 						if input.UserInputType~=Enum.UserInputType.MouseButton1 and input.UserInputType~=Enum.UserInputType.Touch then return end
 						if not self._fx or not fxActive() then return end
 						local dx,dy=it.x-pointer.x,it.y-pointer.y
@@ -1078,10 +1095,12 @@ function M.new(config)
 				obj.Rotation=math.sin(fx.t*it.speed+it.phase)*it.angle
 				setAlpha(obj,it.base*inten)
 			elseif it.kind=="rippleSrc" then
-				it.timer-=dt*rate
-				if it.timer<=0 then
-					it.timer=1/it.rate
-					spawnRipple(obj,rand(0.1,0.9),rand(0.15,0.9),it.col,rand(it.rMin,it.rMax),it.base*inten)
+				if it.rate>0 then
+					it.timer-=dt*rate
+					if it.timer<=0 then
+						it.timer=1/it.rate
+						spawnRipple(obj,rand(0.1,0.9),rand(0.15,0.9),it.col,rand(it.rMin,it.rMax),it.base*inten)
+					end
 				end
 			elseif it.kind=="backdrop" then
 				local s=it.scale+math.sin(fx.t*it.speed+it.phase)*0.012
@@ -1296,7 +1315,8 @@ function M.new(config)
 			corner(b,theme.buttonRadius+2,"btn",2); tint(b,"BackgroundColor3","card","card")
 			local bIcon=bopts.icon and icon(bopts.icon,16,"text",b,true) or nil
 			if bIcon then bIcon.AnchorPoint=Vector2.new(0,0.5); bIcon.Position=UDim2.new(0,12,0.5,0) end
-			local bl=label(b,text,UDim2.new(1,-24,1,0),UDim2.fromOffset(12,0),theme.typography.body,"text",false)
+			local left=bIcon and 36 or 12
+			local bl=label(b,text,UDim2.new(1,-left-12,1,0),UDim2.fromOffset(left,0),theme.typography.body,"text",false)
 			bl.TextXAlignment=Enum.TextXAlignment.Center
 			connect(b.Activated,function() run(callback) end)
 			return b
@@ -1339,7 +1359,7 @@ function M.new(config)
 				for index,choice in ipairs(list) do
 					local option=make("TextButton",{Size=UDim2.new(1,-4,0,rowH),LayoutOrder=index,Text="",
 						BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=true},popup)
-					local ol=label(option,tostring(choice),UDim2.new(1,-14,1,0),UDim2.fromOffset(10,0),
+					label(option,tostring(choice),UDim2.new(1,-14,1,0),UDim2.fromOffset(10,0),
 						theme.typography.body,choice==handle.value and "accent" or "text",false)
 					corner(option,math.max(0,theme.buttonRadius-2),"btn",-2)
 					connect(option.Activated,function() handle.set(choice); closePopup() end)
@@ -1552,8 +1572,6 @@ function M.new(config)
 		local lay=make("UIListLayout",{Padding=UDim.new(0,theme.spacing),SortOrder=Enum.SortOrder.LayoutOrder},page)
 
 		local hasIcon=opts.icon~=nil
-
-		-- sidebar button: explicit label, no UIPadding (icon and text never collide)
 		local navBtn=make("TextButton",{Name=name,Size=UDim2.new(1,0,0,theme.navHeight),
 			BackgroundColor3=theme.color3.side,BackgroundTransparency=style.sidebar,BorderSizePixel=0,
 			Text="",AutoButtonColor=true,LayoutOrder=#self.tabs+1},self.nav)
@@ -1563,18 +1581,15 @@ function M.new(config)
 			iconNav=icon(opts.icon,18,"muted",navBtn,false)
 			if iconNav then iconNav.AnchorPoint=Vector2.new(0,0.5); iconNav.Position=UDim2.new(0,10,0.5,0) end
 		end
-		local navLeft=(hasIcon and iconNav) and 36 or 12
+		local navLeft=iconNav and 36 or 12
 		local navLabel=label(navBtn,name,UDim2.new(1,-navLeft-10,1,0),UDim2.fromOffset(navLeft,0),
 			theme.typography.body,"muted",false)
 
-		-- compact tab button: measured width, explicit label
-		local barLeft=(hasIcon and iconNav) and 34 or 14
+		local barLeft=iconNav and 34 or 14
 		local barRight=14
 		local function barWidth()
 			local size=math.max(8,math.floor(theme.typography.body*self.textScale+0.5))
-			local ok,bounds=pcall(function()
-				return TS:GetTextSize(name,size,theme.font,Vector2.new(1000,1000))
-			end)
+			local ok,bounds=pcall(function() return TS:GetTextSize(name,size,theme.font,Vector2.new(1000,1000)) end)
 			local tw=(ok and bounds.X) or (#name*size*0.6)
 			return math.ceil(tw+barLeft+barRight)
 		end
@@ -1583,7 +1598,7 @@ function M.new(config)
 			Text="",AutoButtonColor=true,LayoutOrder=#self.tabs+1},self.tabBar)
 		corner(tabBtn,theme.buttonRadius,"btn")
 		local iconBar=nil
-		if hasIcon and iconNav then
+		if iconNav then
 			iconBar=icon(opts.icon,16,"muted",tabBtn,false)
 			if iconBar then iconBar.AnchorPoint=Vector2.new(0,0.5); iconBar.Position=UDim2.new(0,12,0.5,0) end
 		end
@@ -1616,6 +1631,7 @@ function M.new(config)
 					if not c:IsA("UIListLayout") and not c:IsA("UIPadding") then c:Destroy() end
 				end
 				gCounter.n=0
+				pruneDead(self.labels); pruneDead(self.tints); pruneDead(self.corners); pruneDead(self.icons)
 			end
 			function grp.setVisible(v) frame.Visible=v~=false end
 			if title then grp.section(title) end
@@ -1664,12 +1680,6 @@ function M.new(config)
 	end
 
 	-- apply
-	local function prune(list)
-		for i=#list,1,-1 do
-			local item=list[i].item
-			if not item or not item.Parent then table.remove(list,i) end
-		end
-	end
 	local function compactActive()
 		if self.compactMode~=nil then return self.compactMode==true end
 		return touchDevice() or viewportSize().X<680
@@ -1694,7 +1704,7 @@ function M.new(config)
 		local scrollMemo={}
 		for _,tab in ipairs(self.tabs) do scrollMemo[tab.name]=tab.page.CanvasPosition end
 		local navMemo=self.nav.CanvasPosition
-		prune(self.labels); prune(self.tints); prune(self.corners); prune(self.icons)
+		pruneDead(self.labels); pruneDead(self.tints); pruneDead(self.corners); pruneDead(self.icons)
 
 		local grad=(self.gradientOverride==false) and nil or (self.gradientOverride or theme.gradient)
 		if grad and type(grad.colors)=="table" and #grad.colors>=2 then
@@ -1755,6 +1765,7 @@ function M.new(config)
 			rec.item.TextSize=math.max(8,math.floor((rec.size or 11)*ts+0.5))
 			rec.item.TextStrokeTransparency=strokeT
 			rec.item.TextStrokeColor3=theme.isDark and Color3.new(0,0,0) or Color3.new(1,1,1)
+			if rec.item:IsA("TextBox") then rec.item.PlaceholderColor3=theme.color3.faint end
 		end
 		for _,rec in ipairs(self.icons) do rec.item.ImageColor3=theme.color3[rec.color] or theme.color3.muted end
 		self.title.TextSize=math.floor(theme.typography.title*ts+0.5)
@@ -1912,6 +1923,16 @@ function M.new(config)
 			intensity=math.floor(self.fxIntensity*100+0.5), speed=math.floor(self.fxSpeed*100+0.5),
 		}
 	end
+	function self:stats()
+		local n=0
+		for _ in pairs(self.handles) do n+=1 end
+		return {
+			version=M.version, connections=#self.connections, fxConnections=#self._fxConns,
+			labels=#self.labels, tints=#self.tints, corners=#self.corners, icons=#self.icons,
+			handles=n, tabs=#self.tabs, fxItems=self._fx and #self._fx.items or 0,
+			glass=glassAttached[self.win]~=nil, alive=self.alive,
+		}
+	end
 	function self:setFont(fontEnum,boldEnum)
 		if typeof(fontEnum)~="EnumItem" then return false end
 		self.overrides.font=fontEnum; self.overrides.boldFont=boldEnum or fontEnum
@@ -2049,6 +2070,7 @@ function M.new(config)
 		animGen+=1; stopAnimTweens()
 		destroyFx(); detachGlass(self.win)
 		for _,c in ipairs(self.connections) do pcall(function() c:Disconnect() end) end
+		table.clear(self.connections)
 		if self.blur then self.blur:Destroy() end
 		closePopup(); self.gui:Destroy()
 		for i=#M.instances,1,-1 do if M.instances[i]==self then table.remove(M.instances,i) end end
