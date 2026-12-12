@@ -1,6 +1,7 @@
--- RLibrary · themes/index.luau · v2.2.0
--- Drop-in registry. aquarium inlined so it always appears without an extra fetch.
+-- RLibrary · themes/index.luau · v2.3.0
+-- Registry. nebula added inline so it appears without an extra fetch.
 -- fx kinds: fall float twinkle blink pumpkin sweep glow water school ripple sway
+--           backdrop caustics rays overlay
 
 return {
 	mint = {
@@ -22,7 +23,7 @@ return {
 		light = {bg="F8F4FF", side="EFE7FD", card="FFFFFF", line="DFD1F7", text="170A2B", muted="513A75", faint="7B639C",
 			accent="7A22E0", accent2="D4179B", good="0E9A5C", warn="B57A00", bad="D31E32", info="1668C7"},
 		fx = {layers = {
-			{kind="twinkle", count=22, size={2,4}, speed={0.7,1.8}, opacity=0.5},
+			{kind="twinkle", image="assets/star.png", count=22, size={3,6}, speed={0.7,1.8}, opacity=0.5},
 			{kind="sweep", speed=0.1, opacity=0.1, width=0.45, color="FF3DCB"},
 		}},
 	},
@@ -46,7 +47,7 @@ return {
 		light = {bg="FFF8EE", side="F8EDDC", card="FFFFFF", line="EBD9BE", text="231705", muted="6B5330", faint="94794F",
 			accent="C97A00", accent2="D14500", good="0E9A5C", warn="A87000", bad="D31E32", info="1668C7"},
 		fx = {layers = {
-			{kind="float", count=16, size={2,5}, speed={0.03,0.08}, sway=0.025, opacity=0.5, color="FF8A1F"},
+			{kind="float", image="assets/ember.png", count=16, size={3,6}, speed={0.03,0.08}, sway=0.025, opacity=0.5, color="FF8A1F"},
 			{kind="glow", pulse=0.6, opacity=0.24, thickness=2},
 		}},
 	},
@@ -58,7 +59,7 @@ return {
 		light = {bg="FFF4E8", side="F8E7D6", card="FFFFFF", line="E9D2B8", text="2A1608", muted="6E4E30", faint="97744F",
 			accent="D95F00", accent2="4E9A16", good="4E9A16", warn="A87000", bad="D31E32", info="7A22E0"},
 		fx = {layers = {
-			{kind="float", count=16, size={2,5}, speed={0.03,0.09}, sway=0.03, opacity=0.55, color="FF8A1F"},
+			{kind="float", image="assets/ember.png", count=16, size={3,6}, speed={0.03,0.09}, sway=0.03, opacity=0.55, color="FF8A1F"},
 			{kind="twinkle", count=16, size={2,3}, speed={0.9,2.2}, opacity=0.5, color="8BFF3D"},
 			{kind="pumpkin", size={30,38}, anchors={{0.1,0.88},{0.9,0.9}}, pulse=1.5, opacity=0.95, color="FF6A00", glow="FFD24A"},
 			{kind="glow", pulse=0.8, opacity=0.3, thickness=2},
@@ -84,7 +85,7 @@ return {
 		light = {bg="F2FBF4", side="E3F3E8", card="FFFFFF", line="CFE6D6", text="05190E", muted="3B6049", faint="668874",
 			accent="0A9A4C", accent2="5E8F0A", good="0A9A4C", warn="A87000", bad="D31E32", info="1668C7"},
 		fx = {layers = {
-			{kind="fall", image="assets/leaf.png", count=12, size={4,8}, speed={0.03,0.06}, sway=0.04,
+			{kind="fall", image="assets/leaf.png", count=12, size={5,10}, speed={0.03,0.06}, sway=0.04,
 				swaySpeed={0.4,0.9}, spin={-25,25}, opacity=0.4, color="A3E635"},
 			{kind="twinkle", count=14, size={2,3}, speed={0.6,1.4}, opacity=0.4},
 		}},
@@ -97,7 +98,7 @@ return {
 		light = {bg="FFF3F8", side="FAE4EF", card="FFFFFF", line="F0D0E0", text="25071A", muted="6E3A56", faint="9A6680",
 			accent="D41776", accent2="C25A96", good="0E9A5C", warn="A87000", bad="D31E32", info="1668C7"},
 		fx = {layers = {
-			{kind="fall", image="assets/petal.png", count=20, size={4,9}, speed={0.04,0.09}, sway=0.05,
+			{kind="fall", image="assets/petal.png", count=20, size={5,11}, speed={0.04,0.09}, sway=0.05,
 				swaySpeed={0.5,1.1}, spin={-50,50}, opacity=0.55, color="FF7FB5"},
 			{kind="sweep", speed=0.09, opacity=0.08, width=0.5},
 		}},
@@ -148,26 +149,87 @@ return {
 
 	aquarium = {
 		name = "Aquarium",
-		gradient = {colors = {"0A3A4C", "04202B", "010A0F"}, rotation = 90},
-		dark = {bg="03151C", side="06202B", card="0A2C3A", line="12475C", text="FFFFFF", muted="BFE6F2", faint="8FC4D8",
+		gradient = {colors = {"0E5A78", "083848", "04222E"}, rotation = 90},
+		dark = {bg="04222E", side="07303F", card="0B3B4C", line="175A72", text="FFFFFF", muted="C6ECF7", faint="96CBDD",
 			accent="00D5FF", accent2="FF7A4D", good="2BD97F", warn="FFC53D", bad="FF3B4E", info="00D5FF"},
 		light = {bg="F2FAFD", side="E3F2F8", card="FFFFFF", line="CBE3EC", text="041A22", muted="3A6472", faint="66909E",
 			accent="0091B5", accent2="D1552E", good="0A9A4C", warn="A87000", bad="D31E32", info="0091B5"},
+		controls = {
+			{key="population", label="Fish Population", kind="slider", min=0, max=24, default=12,
+				desc="Fish distributed across all three schools.", target={op="count", kind="school"}},
+			{key="flow", label="Water Flow", kind="slider", min=25, max=200, default=100,
+				desc="Current strength — drives every animation.", target={op="setter", name="fxSpeed"}},
+			{key="density", label="Effect Density", kind="slider", min=0, max=100, default=80,
+				desc="Visibility of textures, bubbles and glow.", target={op="setter", name="fxIntensity"}},
+			{key="bubbles", label="Bubbles", kind="slider", min=0, max=40, default=18,
+				desc="Rising bubble count.", target={op="count", kind="float"}},
+			{key="rays", label="God Rays", kind="slider", min=0, max=60, default=28,
+				desc="Brightness of the sunbeams.", target={op="param", kind="rays", param="opacity", scale=0.01}},
+			{key="causticSpeed", label="Caustic Drift", kind="slider", min=0, max=60, default=25,
+				desc="How fast the light web crawls.", target={op="param", kind="caustics", param="speed", scale=0.002}},
+			{key="causticsOn", label="Caustic Web", kind="toggle", default=true,
+				desc="Tileable light net across the tank.", target={op="param", kind="caustics", param="opacity", on=0.22, off=0}},
+			{key="depth", label="Depth Vignette", kind="slider", min=0, max=80, default=35,
+				desc="Darkens the edges to sell depth.", target={op="param", kind="overlay", param="opacity", scale=0.01}},
+			{key="kelp", label="Kelp Sway", kind="slider", min=0, max=20, default=7,
+				desc="Degrees the plants lean with the current.", target={op="param", kind="sway", param="angle"}},
+			{key="ripples", label="Ripple Rate", kind="slider", min=0, max=200, default=50,
+				desc="Ambient rings per minute.", target={op="param", kind="ripple", param="rate", scale=0.01}},
+			{key="skittish", label="Skittishness", kind="slider", min=0, max=100, default=45,
+				desc="How hard fish dart away when clicked.", target={op="param", kind="school", param="fleeBoost", scale=0.08}},
+		},
 		fx = {layers = {
-			{kind="water", bands=6, shafts=5, speed=0.22, amplitude=0.022, opacity=0.11,
-				shaftOpacity=0.075, color="00D5FF", shaftColor="BFE6F2"},
+			{kind="backdrop", image="assets/water.png", scale=1.10, drift=0.012, speed=0.05, opacity=0.55, color="BFE6F2"},
+			{kind="caustics", image="assets/caustics.png", scale=1.30, tile=0.5, speed=0.05, opacity=0.22, color="7FE6FF"},
+			{kind="rays", image="assets/rays.png", scale=1.20, sway=0.035, speed=0.03, opacity=0.28, color="DFF7FF"},
 			{kind="float", image="assets/bubble.png", count=18, size={4,13}, speed={0.05,0.13}, sway=0.022,
-				swaySpeed={0.6,1.4}, spin={0,0}, opacity=0.38, color="BFE6F2"},
-			{kind="ripple", rate=0.5, size={44,96}, opacity=0.18, color="BFE6F2"},
+				swaySpeed={0.6,1.4}, spin={0,0}, opacity=0.45, color="DFF7FF"},
+			{kind="ripple", rate=0.5, size={44,96}, opacity=0.22, color="C6ECF7"},
 			{kind="school", image="assets/fish.png", count=5, size={24,36}, speed={0.055,0.10}, turnRate=0.9,
-				fleeTime=0.9, fleeBoost=3.6, fleeRadius=0.24, avoidRadius=0.15, opacity=0.95, color="FFB35C"},
+				fleeTime=0.9, fleeBoost=3.6, fleeRadius=0.24, avoidRadius=0.15, opacity=0.98, color="FFB35C"},
 			{kind="school", image="assets/fish.png", count=3, size={38,54}, speed={0.04,0.075}, turnRate=0.6,
-				fleeTime=1.1, fleeBoost=3.0, fleeRadius=0.28, avoidRadius=0.18, opacity=0.92, color="00D5FF"},
+				fleeTime=1.1, fleeBoost=3.0, fleeRadius=0.28, avoidRadius=0.18, opacity=0.95, color="FFD24A"},
 			{kind="school", image="assets/fish.png", count=4, size={16,24}, speed={0.08,0.14}, turnRate=1.4,
-				fleeTime=0.7, fleeBoost=4.2, fleeRadius=0.20, avoidRadius=0.12, opacity=0.9, color="FF6FA5"},
+				fleeTime=0.7, fleeBoost=4.2, fleeRadius=0.20, avoidRadius=0.12, opacity=0.95, color="FF6FA5"},
 			{kind="sway", image="assets/kelp.png", anchors={{0.05,1.02},{0.14,1.02},{0.86,1.02},{0.95,1.02}},
-				width={26,42}, height={96,156}, angle=7, speed=0.45, opacity=0.5, color="1E7A5A"},
-			{kind="glow", pulse=0.35, opacity=0.24, thickness=2, color="00D5FF"},
+				width={26,42}, height={96,156}, angle=7, speed=0.45, opacity=0.62, color="2FA37A"},
+			{kind="overlay", image="assets/vignette.png", scale=1.02, opacity=0.35, color="000814"},
+			{kind="glow", pulse=0.35, opacity=0.28, thickness=2, color="00D5FF"},
+		}},
+	},
+
+	nebula = {
+		name = "Nebula",
+		gradient = {colors = {"241452", "0E0828", "05030F"}, rotation = 90},
+		dark = {bg="05030F", side="0E0828", card="171038", line="2E2059", text="FFFFFF", muted="DCD3F7", faint="AC9EDC",
+			accent="A855F7", accent2="22D3EE", good="22D97F", warn="FFC53D", bad="FF3B4E", info="22D3EE"},
+		light = {bg="F8F5FF", side="EEE9FC", card="FFFFFF", line="DDD4F3", text="150A2E", muted="52407C", faint="7B6BA5",
+			accent="7C3AED", accent2="0891B2", good="0E9A5C", warn="A87000", bad="D31E32", info="0891B2"},
+		controls = {
+			{key="stars", label="Star Count", kind="slider", min=0, max=120, default=60,
+				desc="Twinkling stars across the field.", target={op="count", kind="twinkle"}},
+			{key="dust", label="Cosmic Dust", kind="slider", min=0, max=60, default=24,
+				desc="Slow drifting motes.", target={op="count", kind="float"}},
+			{key="comets", label="Comets", kind="slider", min=0, max=12, default=4,
+				desc="Streaks falling through the field.", target={op="count", kind="fall"}},
+			{key="drift", label="Drift Speed", kind="slider", min=25, max=200, default=80,
+				desc="Overall motion rate.", target={op="setter", name="fxSpeed"}},
+			{key="density", label="Effect Density", kind="slider", min=0, max=100, default=85,
+				desc="Brightness of every layer.", target={op="setter", name="fxIntensity"}},
+			{key="cloud", label="Nebula Cloud", kind="slider", min=0, max=100, default=55,
+				desc="Opacity of the background cloud.", target={op="param", kind="backdrop", param="opacity", scale=0.01}},
+			{key="edge", label="Edge Darkness", kind="slider", min=0, max=80, default=40,
+				desc="Vignette strength.", target={op="param", kind="overlay", param="opacity", scale=0.01}},
+		},
+		fx = {layers = {
+			{kind="backdrop", image="assets/nebula.png", scale=1.14, drift=0.016, speed=0.035, opacity=0.55, color="C4B5FD"},
+			{kind="twinkle", image="assets/star.png", count=60, size={2,6}, speed={0.6,2.4}, opacity=0.90, color="FFFFFF"},
+			{kind="float", image="assets/dust.png", count=24, size={2,5}, speed={0.015,0.045}, sway=0.020,
+				swaySpeed={0.3,0.8}, spin={-20,20}, opacity=0.45, color="22D3EE"},
+			{kind="fall", image="assets/comet.png", count=4, size={10,20}, speed={0.16,0.30}, sway=0.006,
+				swaySpeed={0.2,0.5}, spin={0,0}, opacity=0.75, color="E9D5FF"},
+			{kind="overlay", image="assets/vignette.png", scale=1.02, opacity=0.40, color="000000"},
+			{kind="glow", pulse=0.30, opacity=0.26, thickness=2, color="A855F7"},
 		}},
 	},
 }
