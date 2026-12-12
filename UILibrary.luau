@@ -1,6 +1,6 @@
--- RLibrary · UILibrary.luau · v0.15.0
--- PNG background kinds: backdrop / caustics / rays (behind content) + overlay (above).
--- twinkle now honours image. Gradient on its own frame. Colon/dot binding, groups, debounce.
+-- RLibrary · UILibrary.luau · v0.15.1
+-- Fix: sidebar/tab-bar icons no longer overlap text (explicit labels, no UIPadding).
+-- PNG background kinds, twinkle image, gradient frame, colon/dot binding, groups, debounce.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -9,8 +9,9 @@ local Tween = game:GetService("TweenService")
 local HS = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
 local GuiService = game:GetService("GuiService")
+local TS = game:GetService("TextService")
 
-local M = {version = "0.15.0", name = "RLibrary", instances = {}}
+local M = {version = "0.15.1", name = "RLibrary", instances = {}}
 
 local BASE = {
 	colors = {bg="07100C", side="0C1A14", card="12241C", line="1E3A2C", text="FFFFFF", muted="B8D8C6",
@@ -753,10 +754,9 @@ function M.new(config)
 				AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
 				Size=UDim2.fromScale(scale,scale),ZIndex=z or 1},cont)
 		end
-		local f=make("Frame",{BackgroundColor3=col,BackgroundTransparency=1,BorderSizePixel=0,
+		return make("Frame",{BackgroundColor3=col,BackgroundTransparency=1,BorderSizePixel=0,
 			AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.fromScale(0.5,0.5),
 			Size=UDim2.fromScale(scale,scale),ZIndex=z or 1},cont)
-		return f
 	end
 	local function spawnRipple(cont,x,y,col,maxR,op)
 		if not cont or not cont.Parent then return end
@@ -1291,14 +1291,13 @@ function M.new(config)
 		end
 		function E.button(text,callback,bopts)
 			bopts=type(bopts)=="table" and bopts or {}
-			local b=make("TextButton",{Size=UDim2.new(1,0,0,38),Text=tostring(text),TextSize=theme.typography.body,
-				Font=theme.font,BorderSizePixel=0,AutoButtonColor=true,LayoutOrder=ord()},parentObj)
+			local b=make("TextButton",{Size=UDim2.new(1,0,0,38),Text="",BorderSizePixel=0,
+				AutoButtonColor=true,LayoutOrder=ord()},parentObj)
 			corner(b,theme.buttonRadius+2,"btn",2); tint(b,"BackgroundColor3","card","card")
-			self.labels[#self.labels+1]={item=b,color="text",bold=false,size=theme.typography.body}
-			if bopts.icon then
-				local bic=icon(bopts.icon,16,"text",b,true)
-				if bic then bic.AnchorPoint=Vector2.new(0,0.5); bic.Position=UDim2.new(0,12,0.5,0) end
-			end
+			local bIcon=bopts.icon and icon(bopts.icon,16,"text",b,true) or nil
+			if bIcon then bIcon.AnchorPoint=Vector2.new(0,0.5); bIcon.Position=UDim2.new(0,12,0.5,0) end
+			local bl=label(b,text,UDim2.new(1,-24,1,0),UDim2.fromOffset(12,0),theme.typography.body,"text",false)
+			bl.TextXAlignment=Enum.TextXAlignment.Center
 			connect(b.Activated,function() run(callback) end)
 			return b
 		end
@@ -1338,14 +1337,11 @@ function M.new(config)
 				make("UIPadding",{PaddingTop=UDim.new(0,5),PaddingBottom=UDim.new(0,5),PaddingLeft=UDim.new(0,4),PaddingRight=UDim.new(0,4)},popup)
 				make("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},popup)
 				for index,choice in ipairs(list) do
-					local option=make("TextButton",{Size=UDim2.new(1,-4,0,rowH),LayoutOrder=index,Text=tostring(choice),
-						TextSize=theme.typography.body,Font=theme.font,
-						TextColor3=choice==handle.value and theme.color3.accent or theme.color3.text,
-						BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=true,
-						TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd},popup)
-					make("UIPadding",{PaddingLeft=UDim.new(0,10)},option)
+					local option=make("TextButton",{Size=UDim2.new(1,-4,0,rowH),LayoutOrder=index,Text="",
+						BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=true},popup)
+					local ol=label(option,tostring(choice),UDim2.new(1,-14,1,0),UDim2.fromOffset(10,0),
+						theme.typography.body,choice==handle.value and "accent" or "text",false)
 					corner(option,math.max(0,theme.buttonRadius-2),"btn",-2)
-					self.labels[#self.labels+1]={item=option,color=choice==handle.value and "accent" or "text",bold=false,size=theme.typography.body}
 					connect(option.Activated,function() handle.set(choice); closePopup() end)
 				end
 			end
@@ -1547,38 +1543,57 @@ function M.new(config)
 		assert(type(name)=="string" and name~="","Tab name must be a non-empty string")
 		assert(not self.tabMap[name],"Duplicate tab: "..name)
 		opts=type(opts)=="table" and opts or {}
+
 		local page=make("ScrollingFrame",{Name=name,Size=UDim2.fromScale(1,1),Visible=false,BackgroundTransparency=1,
 			BorderSizePixel=0,ScrollBarThickness=5,ScrollBarImageColor3=theme.color3.accent,ScrollBarImageTransparency=0.25,
 			AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new()},self.content)
 		local pad=make("UIPadding",{PaddingTop=UDim.new(0,theme.padding),PaddingBottom=UDim.new(0,theme.padding+14),
 			PaddingLeft=UDim.new(0,theme.padding),PaddingRight=UDim.new(0,theme.padding)},page)
 		local lay=make("UIListLayout",{Padding=UDim.new(0,theme.spacing),SortOrder=Enum.SortOrder.LayoutOrder},page)
+
 		local hasIcon=opts.icon~=nil
-		local navBtn=make("TextButton",{Name=name,Size=UDim2.new(1,0,0,theme.navHeight),BackgroundColor3=theme.color3.side,
-			BackgroundTransparency=style.sidebar,BorderSizePixel=0,Text=name,TextSize=theme.typography.body,Font=theme.font,
-			TextColor3=theme.color3.muted,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,
-			AutoButtonColor=true,LayoutOrder=#self.tabs+1},self.nav)
-		make("UIPadding",{PaddingLeft=UDim.new(0,hasIcon and 36 or 10)},navBtn)
+
+		-- sidebar button: explicit label, no UIPadding (icon and text never collide)
+		local navBtn=make("TextButton",{Name=name,Size=UDim2.new(1,0,0,theme.navHeight),
+			BackgroundColor3=theme.color3.side,BackgroundTransparency=style.sidebar,BorderSizePixel=0,
+			Text="",AutoButtonColor=true,LayoutOrder=#self.tabs+1},self.nav)
 		corner(navBtn,theme.buttonRadius,"btn")
 		local iconNav=nil
 		if hasIcon then
 			iconNav=icon(opts.icon,18,"muted",navBtn,false)
 			if iconNav then iconNav.AnchorPoint=Vector2.new(0,0.5); iconNav.Position=UDim2.new(0,10,0.5,0) end
 		end
-		local tabBtn=make("TextButton",{Name=name,Size=UDim2.fromOffset(0,32),AutomaticSize=Enum.AutomaticSize.X,
-			BackgroundColor3=theme.color3.side,BackgroundTransparency=style.sidebar,BorderSizePixel=0,Text=name,
-			TextSize=theme.typography.body,Font=theme.font,TextColor3=theme.color3.muted,AutoButtonColor=true,LayoutOrder=#self.tabs+1},self.tabBar)
-		make("UIPadding",{PaddingLeft=UDim.new(0,hasIcon and 34 or 14),PaddingRight=UDim.new(0,14)},tabBtn)
+		local navLeft=(hasIcon and iconNav) and 36 or 12
+		local navLabel=label(navBtn,name,UDim2.new(1,-navLeft-10,1,0),UDim2.fromOffset(navLeft,0),
+			theme.typography.body,"muted",false)
+
+		-- compact tab button: measured width, explicit label
+		local barLeft=(hasIcon and iconNav) and 34 or 14
+		local barRight=14
+		local function barWidth()
+			local size=math.max(8,math.floor(theme.typography.body*self.textScale+0.5))
+			local ok,bounds=pcall(function()
+				return TS:GetTextSize(name,size,theme.font,Vector2.new(1000,1000))
+			end)
+			local tw=(ok and bounds.X) or (#name*size*0.6)
+			return math.ceil(tw+barLeft+barRight)
+		end
+		local tabBtn=make("TextButton",{Name=name,Size=UDim2.fromOffset(barWidth(),32),
+			BackgroundColor3=theme.color3.side,BackgroundTransparency=style.sidebar,BorderSizePixel=0,
+			Text="",AutoButtonColor=true,LayoutOrder=#self.tabs+1},self.tabBar)
 		corner(tabBtn,theme.buttonRadius,"btn")
 		local iconBar=nil
 		if hasIcon and iconNav then
 			iconBar=icon(opts.icon,16,"muted",tabBtn,false)
 			if iconBar then iconBar.AnchorPoint=Vector2.new(0,0.5); iconBar.Position=UDim2.new(0,12,0.5,0) end
 		end
+		local barLabel=label(tabBtn,name,UDim2.new(1,-barLeft-barRight,1,0),UDim2.fromOffset(barLeft,0),
+			theme.typography.body,"muted",false)
 
 		local counter={n=0}
 		local E=makeElements(page,page,counter)
-		local tab={name=name,page=page,nav=navBtn,tabBtn=tabBtn,pad=pad,layout=lay,iconNav=iconNav,iconBar=iconBar}
+		local tab={name=name,page=page,nav=navBtn,tabBtn=tabBtn,pad=pad,layout=lay,
+			iconNav=iconNav,iconBar=iconBar,navLabel=navLabel,barLabel=barLabel,barWidth=barWidth}
 		for _,k in ipairs(ELEMENT_NAMES) do tab[k]=bindMethod(tab,E[k]) end
 
 		local function makeGroup(title)
@@ -1623,12 +1638,12 @@ function M.new(config)
 			local on=tab==target
 			tab.page.Visible=on
 			tab.nav.BackgroundColor3=on and self.theme.color3.card or self.theme.color3.side
-			tab.nav.TextColor3=on and self.theme.color3.accent or self.theme.color3.muted
 			tab.tabBtn.BackgroundColor3=on and self.theme.color3.card or self.theme.color3.side
-			tab.tabBtn.TextColor3=on and self.theme.color3.accent or self.theme.color3.muted
-			local ic=on and self.theme.color3.accent or self.theme.color3.muted
-			if tab.iconNav then tab.iconNav.ImageColor3=ic end
-			if tab.iconBar then tab.iconBar.ImageColor3=ic end
+			local tc=on and self.theme.color3.accent or self.theme.color3.muted
+			if tab.navLabel then tab.navLabel.TextColor3=tc end
+			if tab.barLabel then tab.barLabel.TextColor3=tc end
+			if tab.iconNav then tab.iconNav.ImageColor3=tc end
+			if tab.iconBar then tab.iconBar.ImageColor3=tc end
 		end
 		self.selected=target
 		if not keepScroll then target.page.CanvasPosition=Vector2.zero end
@@ -1755,7 +1770,8 @@ function M.new(config)
 		self.pill.BackgroundColor3=theme.color3.card; self.pill.TextColor3=theme.color3.accent
 		for _,tab in ipairs(self.tabs) do
 			tab.nav.Size=UDim2.new(1,0,0,compact and 38 or theme.navHeight); tab.nav.BackgroundTransparency=style.sidebar
-			tab.tabBtn.Size=UDim2.fromOffset(0,compact and 34 or 32); tab.tabBtn.BackgroundTransparency=style.sidebar
+			tab.tabBtn.Size=UDim2.fromOffset(tab.barWidth(),compact and 34 or 32)
+			tab.tabBtn.BackgroundTransparency=style.sidebar
 			tab.page.ScrollBarImageColor3=theme.color3.accent
 			tab.pad.PaddingTop=UDim.new(0,theme.padding); tab.pad.PaddingBottom=UDim.new(0,theme.padding+14)
 			tab.pad.PaddingLeft=UDim.new(0,theme.padding); tab.pad.PaddingRight=UDim.new(0,theme.padding)
